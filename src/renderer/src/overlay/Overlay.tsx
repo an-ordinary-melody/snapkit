@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { FEATURES } from '@shared/features'
 import type { CaptureDoc, OcrResult } from '@shared/ipc'
+import type { OcrLanguage } from '@shared/ocr'
 import { visibleFeatures, type CompressPreset, type Settings } from '@shared/settings'
 import { AnnotationLayer, handledEvents, type AnnotationLayerHandle } from './annotate/AnnotationLayer'
 import { commit, emptyHistory, moveShape, redo, remove, undo, upsert, type History, type Shape, type Style, type ToolId } from './annotate/model'
@@ -221,7 +222,9 @@ export function Overlay() {
   /** Floating preview after copy, for this capture (the pin button). */
   const [floating, setFloating] = useState(false)
   /** Text recognition: reading, or the lines found (shown over the selection, with the text panel). */
-  const [ocr, setOcr] = useState<null | { reading: true } | { reading: false; result: OcrResult }>(null)
+  const [ocr, setOcr] = useState<
+    null | { reading: true } | { reading: false; rereading?: boolean; preset: string; png?: ArrayBuffer; result: OcrResult }
+  >(null)
   /** A short message over the screen (e.g. "Copied 3 lines of text"). */
   const [note, setNote] = useState<string | null>(null)
   /** Compress for this capture (starts from the setting; the editor's Compress switch changes it). */
@@ -289,7 +292,7 @@ export function Overlay() {
           if (sc.shapes) setHistory({ past: [], present: sc.shapes as Shape[], future: [] })
           if (sc.tool) setTool(sc.tool as ToolId)
           if (sc.selectedShape) setSelectedId(sc.selectedShape)
-          if (sc.ocr) setOcr({ reading: false, result: sc.ocr })
+          if (sc.ocr) setOcr({ reading: false, preset: 'auto', result: sc.ocr })
           if (sc.beautify) setBeautify({ ...(initialBeautify(p.settings) as BeautifyState), ...(sc.beautify as Partial<BeautifyState>) })
           if (sc.editor) setEditorOpen(true)
         })
@@ -448,13 +451,33 @@ export function Overlay() {
         setNote('No text found')
         return
       }
-      if (cap.settings.ocr.textButton === 'panel') return setOcr({ reading: false, result: res })
-      setOcr({ reading: false, result: res })
+      if (cap.settings.ocr.textButton === 'panel') return setOcr({ reading: false, preset: 'auto', png, result: res })
+      setOcr({ reading: false, preset: 'auto', png, result: res })
       setNote(`Copied ${res.lines.length} line${res.lines.length === 1 ? '' : 's'} of text`)
       busy.current = true
       api.copyText(cap.session, text, 600) // copied now; capture mode closes after the message
     },
     [cap, composeSelection]
+  )
+
+  /** Re-run OCR on the already-captured selection with a different language preset from the text panel. */
+  const reReadText = useCallback(
+    async (preset: string, languages: OcrLanguage[] | null) => {
+      if (!cap || busy.current || !ocr || ocr.reading || !ocr.png) return
+      const png = ocr.png
+      const mine = ++area.current
+      setOcr((cur) => (cur && !cur.reading ? { ...cur, preset, rereading: true } : cur))
+      const res = await api.ocr(png, languages ?? undefined)
+      if (area.current !== mine) return
+      if ('error' in res) {
+        setOcr((cur) => (cur && !cur.reading ? { ...cur, rereading: false } : cur))
+        setNote(`Couldn't read the text: ${res.error}`)
+        return
+      }
+      setOcr({ reading: false, rereading: false, preset, png, result: res })
+      if (!res.lines.length) setNote('No text found')
+    },
+    [cap, ocr]
   )
 
   const runAction = useCallback(
@@ -903,7 +926,18 @@ export function Overlay() {
       {cap?.textOnly && !sel && <div className="ocr-hint">Drag over text to copy it</div>}
       {ocr && sel && (ocr.reading ? <div className="size-label ocr-reading" style={{ left: sel.x, top: sel.y + sel.h + 6 }}>Reading text…</div> : <OcrHighlights lines={ocr.result.lines} sel={sel} />)}
       {ocr && !ocr.reading && sel && cap && cap.settings.ocr.textButton === 'panel' && (
-        <OcrPanel lines={ocr.result.lines} ms={ocr.result.ms} sel={sel} screen={screen} onClose={() => setOcr(null)} onCopy={(text) => text.trim() && api.copyText(cap.session, text)} />
+        <OcrPanel
+          lines={ocr.result.lines}
+          ms={ocr.result.ms}
+          preset={ocr.preset}
+          rereading={ocr.rereading}
+          canSwitchLang={!!ocr.png}
+          sel={sel}
+          screen={screen}
+          onSelectPreset={(id, langs) => void reReadText(id, langs)}
+          onClose={() => setOcr(null)}
+          onCopy={(text) => text.trim() && api.copyText(cap.session, text)}
+        />
       )}
       {note && <div className="ocr-note">{note}</div>}
     </div>

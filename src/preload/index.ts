@@ -22,7 +22,7 @@ const api: SnapkitApi = {
   editDone: (s, png, doc) => ipcRenderer.send(IPC.editDone, s, png, doc),
   readImage: (path) => ipcRenderer.invoke(IPC.readImage, path),
   compressedSize: (png, scale, preset) => ipcRenderer.invoke(IPC.compressedSize, png, scale, preset),
-  ocr: (png) => ipcRenderer.invoke(IPC.ocr, png),
+  ocr: (png, languages) => ipcRenderer.invoke(IPC.ocr, png, languages),
   copyText: (s, text, closeAfterMs) => ipcRenderer.send(IPC.copyText, s, text, closeAfterMs),
 
   onPinImage: (cb) => ipcRenderer.on(IPC.pinImage, (_e, p) => cb(p)),

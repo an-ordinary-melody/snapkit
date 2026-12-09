@@ -104,6 +104,7 @@ public struct Settings: Codable, Equatable {
     public var engine: String
     public var textButton: String
     public var vietnamese: String
+    public var languages: [String]
   }
   public struct Compress: Codable, Equatable {
     public var enabled: Bool

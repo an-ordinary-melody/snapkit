@@ -455,10 +455,11 @@ const outputSessions = new Set<number>()
 export function registerOverlayIpc() {
   const valid = (s: number) => active && s === session
 
-  ipcHandle(IPC.ocr, async (_e, png: ArrayBuffer) => {
+  ipcHandle(IPC.ocr, async (_e, png: ArrayBuffer, languages?: unknown) => {
     if (!(png instanceof ArrayBuffer)) return { error: 'No image' }
     try {
-      return await recognizeText(Buffer.from(png))
+      const override = Array.isArray(languages) ? (languages as import('@shared/ocr').OcrLanguage[]) : undefined
+      return await recognizeText(Buffer.from(png), override)
     } catch (err) {
       log('[ocr] failed:', String(err))
       return { error: err instanceof Error ? err.message : String(err) }

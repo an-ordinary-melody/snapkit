@@ -6,7 +6,9 @@
 // Built by scripts/build-ocr.mjs.
 #include <fcntl.h>
 #include <io.h>
+#include <algorithm>
 #include <cstdio>
+#include <cwctype>
 #include <string>
 #include <vector>
 #include <winrt/Windows.Foundation.h>
@@ -35,6 +37,20 @@ static std::string json(const std::string& s) {
   return out + "\"";
 }
 
+static std::wstring lower(std::wstring s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return (wchar_t)std::towlower(c); });
+  return s;
+}
+
+static bool tagMatches(const std::wstring& wanted, const std::wstring& installed) {
+  if (installed == wanted) return true;
+  if (installed.size() > wanted.size() && installed.compare(0, wanted.size(), wanted) == 0 && installed[wanted.size()] == L'-') return true;
+  if (wanted.size() > installed.size() && wanted.compare(0, installed.size(), installed) == 0 && wanted[installed.size()] == L'-') return true;
+  if (wanted == L"zh-hans" && (installed == L"zh-cn" || installed == L"zh-sg")) return true;
+  if (wanted == L"zh-hant" && (installed == L"zh-tw" || installed == L"zh-hk" || installed == L"zh-mo")) return true;
+  return false;
+}
+
 static int fail(const char* message) {
   fprintf(stderr, "%s\n", message);
   return 1;
@@ -55,11 +71,23 @@ int wmain(int argc, wchar_t** argv) {
     return 0;
   }
 
-  // The first preferred language Windows can read, else the user's profile languages.
+  // The first preferred language Windows can read (matching exact or prefix tags such as zh-Hans -> zh-Hans-CN),
+  // else the user's profile languages.
   OcrEngine engine{ nullptr };
+  auto available = OcrEngine::AvailableRecognizerLanguages();
   for (int i = 1; i < argc && !engine; i++) {
-    Language lang{ hstring(argv[i]) };
-    if (OcrEngine::IsLanguageSupported(lang)) engine = OcrEngine::TryCreateFromLanguage(lang);
+    std::wstring wanted = lower(argv[i]);
+    for (auto const& lang : available) {
+      std::wstring tag = lower(std::wstring(lang.LanguageTag().c_str()));
+      if (tagMatches(wanted, tag)) {
+        engine = OcrEngine::TryCreateFromLanguage(lang);
+        if (engine) break;
+      }
+    }
+    if (!engine) {
+      Language lang{ hstring(argv[i]) };
+      if (OcrEngine::IsLanguageSupported(lang)) engine = OcrEngine::TryCreateFromLanguage(lang);
+    }
   }
   if (!engine) engine = OcrEngine::TryCreateFromUserProfileLanguages();
   if (!engine) return fail("no OCR language installed");

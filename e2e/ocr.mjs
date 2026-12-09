@@ -105,5 +105,34 @@ try {
   const label = await thumb.$eval('.thumb-status', (b) => b.textContent)
   const clip3 = (await app.evaluate(({ clipboard }) => clipboard.readText())).split('\n').map(norm)
   console.log('preview Text button:', label, '| copied:', LINES.every((l) => clip3.includes(norm(l))))
+
+  // Korean + Simplified & Traditional Chinese via the OCR panel and its language switcher.
+  const CJK = ['Snapkit 2041', '안녕하세요 한국어 테스트', '你好，这是简体中文测试', '繁體中文測試工具']
+  await app.evaluate((_e, lines) => {
+    const html = `<body style="margin:0;padding:18px 28px;font:26px -apple-system,'Malgun Gothic','Microsoft YaHei','PingFang SC',sans-serif;color:#111;background:#fff">${lines.map((l) => `<div style="margin-bottom:16px">${l}</div>`).join('')}</body>`
+    globalThis.__textWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+  }, CJK)
+  await wait(800)
+  await start([])
+  await drag(45, 45, 755, 275); await wait(300)
+  await overlay().keyboard.press('x')
+  await overlay().waitForSelector('.ocr-panel textarea', { timeout: 120000 })
+  const waitReread = async (preset) => {
+    await overlay().selectOption('.ocr-lang', preset)
+    await overlay().waitForFunction(() => {
+      const el = document.querySelector('.ocr-lang')
+      return el && !el.disabled
+    }, undefined, { timeout: 120000 })
+    return overlay().$eval('.ocr-panel textarea', (t) => t.value)
+  }
+  const koText = norm(await waitReread('ko'))
+  const zhHansText = norm(await waitReread('zh-Hans'))
+  const zhHantText = norm(await waitReread('zh-Hant'))
+  console.log(
+    'cjk switcher:',
+    /안녕하세요.*한국어.*테스트/.test(koText) && /你好.*简体中文测试/.test(zhHansText) && /繁體中文測試工具/.test(zhHantText),
+    JSON.stringify({ ko: koText, zhHans: zhHansText, zhHant: zhHantText })
+  )
+  await overlay().keyboard.press('Escape'); await wait(400)
   console.log('renderer errors:', errors.length ? errors.join(' | ') : 'none')
 } finally { await app.close() }

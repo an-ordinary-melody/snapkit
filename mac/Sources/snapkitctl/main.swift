@@ -138,6 +138,15 @@ if args[0] == "make-screen", args.count == 2 {
     NSAttributedString(string: line, attributes: [.font: font, .foregroundColor: NSColor.black])
       .draw(at: NSPoint(x: 130 * k, y: CGFloat(h) - (130 + CGFloat(i) * 60) * k - font.ascender))
   }
+  // Second white card at (100, 280)–(700, 490) for Korean and Simplified / Traditional Chinese OCR checks.
+  let cjkCard = NSRect(x: 100 * k, y: CGFloat(h) - 490 * k, width: 600 * k, height: 210 * k)
+  NSColor.white.setFill()
+  cjkCard.fill()
+  let cjkFont = NSFont.systemFont(ofSize: 32 * k, weight: .medium)
+  for (i, line) in ["안녕하세요 한국어 테스트", "你好，这是简体中文测试", "繁體中文測試工具"].enumerated() {
+    NSAttributedString(string: line, attributes: [.font: cjkFont, .foregroundColor: NSColor.black])
+      .draw(at: NSPoint(x: 130 * k, y: CGFloat(h) - (305 + CGFloat(i) * 62) * k - cjkFont.ascender))
+  }
   try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[1]))
   exit(0)
 }

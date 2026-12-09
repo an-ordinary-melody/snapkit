@@ -1,4 +1,5 @@
 import type { CompressPreset, Settings, SettingsPatch } from './settings'
+import type { OcrLanguage } from './ocr'
 
 /**
  * Capture mode starts in two steps so the dim appears instantly:
@@ -219,8 +220,10 @@ export interface SettingsSnapshot {
   engines: { id: string; label: string; available: boolean }[]
   /** Text recognition engines for this OS. */
   ocrEngines: { id: string; label: string; available: boolean }[]
-  /** Windows: whether Vietnamese is read now (the ocr.vietnamese setting, with 'auto' resolved). Null elsewhere. */
-  ocrVietnamese: boolean | null
+  /** Effective OCR languages in effect right now (with Windows 'auto' resolved). */
+  ocrLanguages: OcrLanguage[]
+  /** Windows: BCP-47 tags of installed Windows OCR language packs (empty elsewhere). */
+  ocrWindowsLanguages: string[]
   /** Hotkeys another app holds right now (Snapkit takes them once they're free). */
   hotkeysTaken: ('capture' | 'history' | 'fullscreen' | 'settings' | 'lastArea' | 'ocr')[]
 }
@@ -269,8 +272,8 @@ export interface SnapkitApi {
   readImage(path: string): Promise<Uint8Array | null>
   /** Byte size of `png` after compressing it with `preset` (for the editor's size estimate). */
   compressedSize(png: ArrayBuffer, scale: number, preset: CompressPreset): Promise<number>
-  /** The text in a PNG, or an error message when it can't be read. */
-  ocr(png: ArrayBuffer): Promise<OcrResult | { error: string }>
+  /** The text in a PNG, or an error message when it can't be read. Optional `languages` overrides Settings for one read. */
+  ocr(png: ArrayBuffer, languages?: OcrLanguage[]): Promise<OcrResult | { error: string }>
   /** Copy text and close capture mode (after `closeAfterMs`, so a message can show first). */
   copyText(session: number, text: string, closeAfterMs?: number): void
 

@@ -1,10 +1,11 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { OcrLine } from '@shared/ipc'
+import { joinOcrOneLine, OCR_PANEL_PRESETS, type OcrLanguage } from '@shared/ocr'
 import type { Rect, Size } from './layout'
 
-const PANEL_W = 300
-const PANEL_H = 200
+const PANEL_W = 320
+const PANEL_H = 206
 
 /** Outlines over the lines of text found in the selection. */
 export function OcrHighlights({ lines, sel }: { lines: OcrLine[]; sel: Rect }) {
@@ -31,21 +32,54 @@ function placePanel(sel: Rect, screen: Size) {
 }
 
 /** The recognized text, editable, to check before copying. */
-export function OcrPanel(props: { lines: OcrLine[]; ms: number; sel: Rect; screen: Size; onCopy(text: string): void; onClose(): void }) {
-  const { lines, ms, sel, screen, onCopy, onClose } = props
+export function OcrPanel(props: {
+  lines: OcrLine[]
+  ms: number
+  preset?: string
+  rereading?: boolean
+  canSwitchLang?: boolean
+  sel: Rect
+  screen: Size
+  onSelectPreset?(presetId: string, languages: OcrLanguage[] | null): void
+  onCopy(text: string): void
+  onClose(): void
+}) {
+  const { lines, ms, preset = 'auto', rereading = false, canSwitchLang = false, sel, screen, onSelectPreset, onCopy, onClose } = props
   const [text, setText] = useState(() => lines.map((l) => l.text).join('\n'))
   const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    setText(lines.map((l) => l.text).join('\n'))
+  }, [lines])
   useEffect(() => ref.current?.focus(), [])
   const count = text.trim() ? text.trim().split('\n').length : 0
   return (
     <div className="ocr-panel" style={{ ...placePanel(sel, screen), width: PANEL_W, height: PANEL_H }} onPointerDown={(e) => e.stopPropagation()}>
       <div className="ocr-head">
-        <span>
-          {count} line{count === 1 ? '' : 's'} · {(ms / 1000).toFixed(1)} s
-        </span>
-        <button title="Close (Esc)" aria-label="Close" onClick={onClose}>
-          <X size={14} />
-        </button>
+        <span>{rereading ? 'Reading…' : `${count} line${count === 1 ? '' : 's'} · ${(ms / 1000).toFixed(1)} s`}</span>
+        <div className="ocr-head-right">
+          {canSwitchLang && onSelectPreset && (
+            <select
+              className="ocr-lang"
+              aria-label="OCR language"
+              title="Re-read text in another language"
+              value={preset}
+              disabled={rereading}
+              onChange={(e) => {
+                const p = OCR_PANEL_PRESETS.find((x) => x.id === e.target.value)
+                if (p) onSelectPreset(p.id, p.languages)
+              }}
+            >
+              {OCR_PANEL_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button title="Close (Esc)" aria-label="Close" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
       </div>
       <textarea
         ref={ref}
@@ -63,7 +97,7 @@ export function OcrPanel(props: { lines: OcrLine[]; ms: number; sel: Rect; scree
         }}
       />
       <div className="ocr-actions">
-        <button title="Join the lines into one" onClick={() => setText((t) => t.split('\n').map((l) => l.trim()).filter(Boolean).join(' '))}>
+        <button title="Join the lines into one" onClick={() => setText((t) => joinOcrOneLine(t))}>
           One line
         </button>
         <button className="primary" title="Copy text (⌘↩)" onClick={() => onCopy(text)}>

@@ -1,4 +1,5 @@
 import AppKit
+import SnapkitCore
 import Vision
 
 /**
@@ -12,19 +13,19 @@ enum TextRecognition {
     var x, y, w, h: Double
   }
 
-  /** Languages to read, most likely first (LANGUAGES in src/main/ocr/index.ts, in Vision's codes). */
-  static let languages = ["vi-VT", "en-US"]
+  /** Languages to read by default, most likely first (in Vision's codes). */
+  static let languages = OcrText.visionLanguages(for: OcrText.defaultLanguages)
 
   /**
    * Load Vision's text models ahead of time: the first recognition after a restart can take most of
    * a minute while macOS prepares them, which would otherwise land on the first Capture text.
    */
   static func warmUp() {
-    let size = CGSize(width: 240, height: 60)
+    let size = CGSize(width: 320, height: 60)
     let img = NSImage(size: size, flipped: false) { r in
       NSColor.white.setFill()
       r.fill()
-      NSAttributedString(string: "Snapkit", attributes: [.font: NSFont.systemFont(ofSize: 32), .foregroundColor: NSColor.black]).draw(at: CGPoint(x: 10, y: 10))
+      NSAttributedString(string: "Snapkit 한 中", attributes: [.font: NSFont.systemFont(ofSize: 32), .foregroundColor: NSColor.black]).draw(at: CGPoint(x: 10, y: 10))
       return true
     }
     guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
@@ -42,7 +43,7 @@ enum TextRecognition {
   /** The first run on a Mac can take most of a minute while macOS prepares its text models (helper.ts). */
   static var timeout: TimeInterval = 120
 
-  static func recognize(_ image: CGImage, done finish: @escaping (Result<[Line], Error>, Int) -> Void) {
+  static func recognize(_ image: CGImage, languages requested: [String]? = nil, done finish: @escaping (Result<[Line], Error>, Int) -> Void) {
     let t0 = Date()
     var delay = 0.0
     #if DEBUG
@@ -62,12 +63,14 @@ enum TextRecognition {
       log("[ocr] vision: no answer after \(Int(timeout)) s")
       done(.failure(NSError(domain: "Snapkit", code: 1, userInfo: [NSLocalizedDescriptionKey: "no answer after \(Int(timeout)) s"])), ms(t0))
     }
+    let visionLangs = requested.map { OcrText.visionLanguages(for: $0) } ?? languages
     DispatchQueue.global(qos: .userInitiated).async {
       request.recognitionLevel = .accurate
       request.usesLanguageCorrection = true
-      // Keep the languages this Mac can read.
+      // Keep the languages this Mac can read; order breaks ties (e.g. Simplified vs Traditional).
       let supported = (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
-      let langs = languages.filter { supported.contains($0) }
+      let langs = visionLangs.filter { supported.contains($0) }
+      request.automaticallyDetectsLanguage = langs.count > 1
       if !langs.isEmpty { request.recognitionLanguages = langs }
       let result: Result<[Line], Error>
       do {

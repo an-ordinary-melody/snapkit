@@ -40,6 +40,7 @@ SDKV=$(xcrun --sdk macosx --show-sdk-version)
 vtool -set-build-version macos "$MINOS" "$SDKV" -replace -output "$APP/Contents/MacOS/Snapkit" "$APP/Contents/MacOS/Snapkit"
 cp ../resources/trayTemplate.png ../resources/trayTemplate@2x.png "$APP/Contents/Resources/"
 cp ../build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+[ -f ../build/Assets.car ] && cp ../build/Assets.car "$APP/Contents/Resources/Assets.car"
 # The pictures under the Liquid Glass Settings window (made with InstantGradient, whose exports are ours to use).
 cp Resources/glass-light.jpg Resources/glass-dark.jpg "$APP/Contents/Resources/"
 # The licences of the open-source parts travel with every copy (MIT/ISC require it); not shown in the app.
@@ -71,6 +72,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>LSAppNapIsDisabled</key><true/>

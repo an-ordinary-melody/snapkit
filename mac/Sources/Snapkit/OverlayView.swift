@@ -1324,12 +1324,15 @@ final class OverlayView: NSView {
   /** Read the text in the selection (the screenshot only, not the drawings). */
   /** Bumped by every read and by anything that drops a read's result (Esc, a new capture or area): only the newest read counts. */
   private var readId = 0
+  /** The cropped image from the last OCR read, kept while the panel is open so switching languages re-reads in place. */
+  private var ocrImage: CGImage?
 
   func readText() {
     // A new read replaces one still running or shown (readId drops the older result).
     guard let sel, image != nil else { return }
     ocrPanel?.removeFromSuperview()
     ocrPanel = nil
+    ocrImage = nil
     finishEditing(commit: true)
     selectedId = nil
     tool = nil
@@ -1337,18 +1340,21 @@ final class OverlayView: NSView {
     refreshToolbars()
     chrome.needsDisplay = true
     guard let plain = renderPlain() else { return }
+    ocrImage = plain
     readId += 1
     let session = self.session, read = readId
-    TextRecognition.recognize(plain) { [weak self] result, ms in
+    TextRecognition.recognize(plain, languages: settings.ocr.languages) { [weak self] result, ms in
       guard let self, self.session == session, self.readId == read, self.sel == sel else { return }
       switch result {
       case let .failure(err):
         self.ocr = nil
+        self.ocrImage = nil
         self.setNote("Couldn't read the text: \(err.localizedDescription)")
       case let .success(lines):
         let text = lines.map(\.text).joined(separator: "\n")
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           self.ocr = nil
+          self.ocrImage = nil
           self.setNote("No text found")
         } else if self.settings.ocr.textButton == "panel" {
           self.ocr = .result(lines, ms: ms)
@@ -1361,6 +1367,26 @@ final class OverlayView: NSView {
         }
       }
       self.refreshToolbars()
+      self.chrome.needsDisplay = true
+    }
+  }
+
+  private func reReadText(presetId: String, languages: [String]?) {
+    guard let sel, let plain = ocrImage, let panel = ocrPanel else { return }
+    readId += 1
+    let session = self.session, read = readId
+    panel.update(lines: nil, presetId: presetId, rereading: true)
+    TextRecognition.recognize(plain, languages: languages ?? settings.ocr.languages) { [weak self] result, ms in
+      guard let self, self.session == session, self.readId == read, self.sel == sel, let panel = self.ocrPanel else { return }
+      switch result {
+      case let .failure(err):
+        panel.update(lines: nil, rereading: false)
+        self.setNote("Couldn't read the text: \(err.localizedDescription)")
+      case let .success(lines):
+        self.ocr = .result(lines, ms: ms)
+        panel.update(lines: lines, ms: ms, presetId: presetId, rereading: false)
+        if lines.isEmpty { self.setNote("No text found") }
+      }
       self.chrome.needsDisplay = true
     }
   }
@@ -1382,6 +1408,9 @@ final class OverlayView: NSView {
       guard let self, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
       self.delegate?.overlayCopyText(self, text, closeAfter: 0)
     }
+    panel.onSelectPreset = { [weak self] presetId, langs in
+      self?.reReadText(presetId: presetId, languages: langs)
+    }
     addSubview(panel)
     ocrPanel = panel
     DispatchQueue.main.async { self.window?.makeFirstResponder(panel.text) }
@@ -1395,6 +1424,7 @@ final class OverlayView: NSView {
   private func clearOcr() {
     readId += 1 // a read still running is dropped
     ocr = nil
+    ocrImage = nil
     ocrPanel?.removeFromSuperview()
     ocrPanel = nil
     window?.makeFirstResponder(self)
@@ -1415,7 +1445,10 @@ final class OverlayView: NSView {
   /** Test hooks. */
   var ocrPanelText: String? { ocrPanel?.text.string }
   func ocrPanelPress(_ id: String) {
-    if id == "one" { ocrPanel?.oneLine() } else if id == "copy" { ocrPanel.map { $0.onCopy($0.text.string) } } else { ocrPanel?.onClose() }
+    if id == "one" { ocrPanel?.oneLine() }
+    else if id == "copy" { ocrPanel.map { $0.onCopy($0.text.string) } }
+    else if id.hasPrefix("preset:") { ocrPanel?.selectPreset(String(id.dropFirst("preset:".count))) }
+    else { ocrPanel?.onClose() }
   }
   var toolbarsShown: Bool { !actionsBar.isHidden }
   var ocrLineCount: Int { if case let .result(l, _) = ocr { return l.count }; return 0 }

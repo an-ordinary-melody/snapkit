@@ -1,4 +1,5 @@
 import { FEATURES } from './features'
+import { DEFAULT_MAC_OCR_LANGUAGES, type OcrLanguage } from './ocr'
 import { DEFAULT_NAME_RULE, type NameRule } from './naming'
 
 export type BeautifyBackground =
@@ -100,12 +101,14 @@ export interface Settings {
   }
   /** Text recognition (OCR). */
   ocr: {
-    /** 'auto' (this OS's own) or an engine id: vision (macOS), windows. */
+    /** 'auto' (this OS's own) or an engine id: vision (macOS), windows, tesseract. */
     engine: string
     /** The Copy text button: open the text panel to check it first, or copy right away. */
     textButton: 'panel' | 'copy'
-    /** Windows: read Vietnamese (with Tesseract; Windows' own OCR has none). 'auto': when Windows' languages include it. */
+    /** Legacy Windows Vietnamese setting, kept for migration when `languages` is empty. */
     vietnamese: 'auto' | 'on' | 'off'
+    /** Languages to read (in priority order). Empty on Windows = auto from system languages. */
+    languages: OcrLanguage[]
   }
   /** Smaller PNGs on the way out (copy / save); history and the floating preview keep the original. */
   compress: {
@@ -236,7 +239,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ocr: {
     engine: 'auto',
     textButton: 'panel',
-    vietnamese: 'auto'
+    vietnamese: 'auto',
+    languages: [...DEFAULT_MAC_OCR_LANGUAGES]
   },
   compress: {
     enabled: false,
@@ -314,7 +318,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
  * screens usually run at 100–150% scaling, where 20 px text reads small.
  */
 const PLATFORM_DEFAULTS: Partial<Record<NodeJS.Platform, SettingsPatch>> = {
-  win32: { annotate: { text: { fontSize: 26 } } }
+  win32: { annotate: { text: { fontSize: 26 } }, ocr: { languages: [] } }
 }
 
 /** The defaults on this OS. */

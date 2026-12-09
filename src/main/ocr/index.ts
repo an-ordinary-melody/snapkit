@@ -1,27 +1,30 @@
+import { execFileSync } from 'child_process'
 import { app, clipboard } from 'electron'
+import { existsSync } from 'fs'
 import type { OcrResult } from '@shared/ipc'
+import { resolveOcrLanguages, sanitizeOcrLanguages, selectWindowsOcrEngine, visionLanguageCode, type OcrLanguage } from '@shared/ocr'
 import { log } from '../log'
 import { getSettings } from '../settings'
-import { helperEngine } from './helper'
+import { helperEngine, helperPath } from './helper'
 import { tesseract } from './tesseract'
 import type { OcrEngine } from './types'
 
-/** macOS: Apple's Vision (native/ocr-mac). Language codes are Vision's (Vietnamese is vi-VT). */
+/** macOS: Apple's Vision (native/ocr-mac). Language codes are Vision's (Vietnamese is vi-VT, Korean ko-KR, Chinese zh-Hans/zh-Hant). */
 const vision = helperEngine({
   id: 'vision',
   label: 'Apple Vision',
   platform: 'darwin',
   file: 'snapkit-ocr',
-  languageArgs: (langs) => langs.map((l) => (l === 'vi' ? 'vi-VT' : l === 'en' ? 'en-US' : l))
+  languageArgs: (langs) => langs.map(visionLanguageCode)
 })
 
-/** Windows: the OCR built into Windows 10+ (native/ocr-win). Reads the languages whose OCR pack is installed. */
+/** Windows: the OCR built into Windows 10+ (native/ocr-win). Non-English goes first since CJK engines also read English/numbers. */
 const windows = helperEngine({
   id: 'windows',
   label: 'Windows OCR',
   platform: 'win32',
   file: 'snapkit-ocr.exe',
-  languageArgs: (langs) => langs
+  languageArgs: (langs) => [...langs.filter((l) => l !== 'en'), ...langs.filter((l) => l === 'en')]
 })
 
 /** Every engine Snapkit knows. Add new ones here. */
@@ -32,24 +35,39 @@ export function ocrEngineInfo() {
   return OCR_ENGINES.filter((e) => e.platforms.includes(process.platform)).map((e) => ({ id: e.id, label: e.label, available: e.available() }))
 }
 
-/** Languages to read, most likely first. */
-const LANGUAGES = ['vi', 'en']
+let cachedWindowsLangs: string[] | null = null
 
-/**
- * 'auto' picks this OS's own engine, except on Windows when Vietnamese is
- * wanted: Windows' OCR has no Vietnamese, so Tesseract reads it instead.
- * An engine id forces that one.
- */
-export function ocrEngineFor(choice = 'auto', vietnamese = false): OcrEngine | null {
-  const usable = OCR_ENGINES.filter((e) => e.platforms.includes(process.platform) && e.available())
-  const auto = process.platform === 'win32' && vietnamese ? 'tesseract' : null
-  return usable.find((e) => e.id === choice) ?? usable.find((e) => e.id === auto) ?? usable[0] ?? null
+/** Windows: BCP-47 tags of installed Windows OCR language packs (cached once per run). Empty on other OSes. */
+export function windowsOcrLanguages(): string[] {
+  if (process.platform !== 'win32') return []
+  if (cachedWindowsLangs) return cachedWindowsLangs
+  const exe = helperPath('snapkit-ocr.exe')
+  if (!existsSync(exe)) return (cachedWindowsLangs = [])
+  try {
+    const raw = execFileSync(exe, ['--languages'], { encoding: 'utf8', timeout: 5000, windowsHide: true })
+    const parsed = JSON.parse(raw)
+    cachedWindowsLangs = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch (err) {
+    log('[ocr] failed to list Windows OCR languages:', String(err))
+    cachedWindowsLangs = []
+  }
+  return cachedWindowsLangs
 }
 
-/** Read Vietnamese? 'auto': when the system's languages include it. */
-export function wantsVietnamese(setting: 'auto' | 'on' | 'off') {
-  if (setting !== 'auto') return setting === 'on'
-  return app.getPreferredSystemLanguages().some((l) => l.toLowerCase().startsWith('vi'))
+/** Effective OCR languages from Settings + OS locale. */
+export function activeOcrLanguages(): OcrLanguage[] {
+  return resolveOcrLanguages(getSettings().ocr, process.platform, app.getPreferredSystemLanguages())
+}
+
+/**
+ * 'auto' picks this OS's own engine, except on Windows when Tesseract is needed
+ * (Vietnamese, a Korean/Chinese language without a Windows OCR pack, or multiple non-English scripts).
+ * An engine id forces that one.
+ */
+export function ocrEngineFor(choice = 'auto', languages: readonly OcrLanguage[] = activeOcrLanguages()): OcrEngine | null {
+  const usable = OCR_ENGINES.filter((e) => e.platforms.includes(process.platform) && e.available())
+  const auto = process.platform === 'win32' ? selectWindowsOcrEngine(languages, windowsOcrLanguages()) : null
+  return usable.find((e) => e.id === choice) ?? usable.find((e) => e.id === auto) ?? usable[0] ?? null
 }
 
 /** Read `png` and copy its text. Returns the number of lines copied (0: no text), or -1 if it couldn't be read. */
@@ -65,13 +83,15 @@ export async function copyTextFrom(png: Buffer): Promise<number> {
 }
 
 /** The text in `png` (top to bottom), with the engine that read it and how long it took. */
-export async function recognizeText(png: Buffer): Promise<OcrResult> {
-  const { engine: choice, vietnamese } = getSettings().ocr
-  const engine = ocrEngineFor(choice, wantsVietnamese(vietnamese))
+export async function recognizeText(png: Buffer, overrideLanguages?: readonly OcrLanguage[]): Promise<OcrResult> {
+  const { engine: choice } = getSettings().ocr
+  const override = sanitizeOcrLanguages(overrideLanguages)
+  const languages = override.length > 0 ? override : activeOcrLanguages()
+  const engine = ocrEngineFor(choice, languages)
   if (!engine) throw new Error('No text recognition on this computer')
   const t0 = Date.now()
-  const lines = await engine.recognize(png, LANGUAGES)
+  const lines = await engine.recognize(png, languages)
   const ms = Date.now() - t0
-  log(`[ocr] ${engine.id}: ${lines.length} line(s) in ${ms} ms`)
+  log(`[ocr] ${engine.id} (${languages.join(',')}): ${lines.length} line(s) in ${ms} ms`)
   return { lines, engine: engine.id, ms }
 }

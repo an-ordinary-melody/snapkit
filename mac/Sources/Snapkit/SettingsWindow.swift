@@ -313,6 +313,36 @@ struct GeneralSection: View {
       SRow(label: "Copy text", desc: s.ocr.textButton == "panel" ? "Shows the text so you can check it before copying." : "Copies the text right away.", th: th) {
         SSegmented(value: s.ocr.textButton, options: [("panel", "Show text first"), ("copy", "Copy right away")], th: th) { model.set(["ocr", "textButton"], str($0)) }
       }
+      SRow(label: "OCR languages", desc: "Apple Vision detects all enabled languages automatically.", th: th) {
+        let active = s.ocr.languages.isEmpty ? OcrText.defaultLanguages : s.ocr.languages
+        FlowLayout(spacing: 5) {
+          ForEach(OcrText.languages, id: \.id) { lang in
+            let on = active.contains(lang.id)
+            Button {
+              var next = active
+              if on {
+                if next.count <= 1 { return }
+                next.removeAll { $0 == lang.id }
+              } else {
+                next.append(lang.id)
+              }
+              model.set(["ocr", "languages"], .array(next.map { .string($0) }))
+            } label: {
+              Text(lang.label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(on ? th.activeFg : th.dim)
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+                .background(on ? th.activeBg : th.hover)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(on ? Color.clear : th.cardEdge, lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .disabled(on && active.count <= 1)
+          }
+        }
+        .frame(maxWidth: 360, alignment: .trailing)
+      }
       SRow(label: "Copy last area right away", desc: "For Capture last area. Off: opens capture mode with the area selected.", th: th) {
         SToggle(value: s.capture.lastAreaInstant, th: th) { model.set(["capture", "lastAreaInstant"], b($0)) }
       }
@@ -963,6 +993,11 @@ struct AboutSection: View {
   var body: some View {
     let s = model.s
     VStack(spacing: 4) {
+      Image(nsImage: NSApp.applicationIconImage)
+        .resizable()
+        .interpolation(.high)
+        .frame(width: 64, height: 64)
+        .padding(.bottom, 6)
       Text("Snapkit").font(.system(size: 20, weight: .semibold)).foregroundColor(th.fg)
       Text("Version \(Updater.current)").font(.system(size: 13)).foregroundColor(th.faint)
     }

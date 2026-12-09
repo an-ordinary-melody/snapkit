@@ -17,11 +17,12 @@ guard !png.isEmpty else { fail("no image on stdin") }
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.usesLanguageCorrection = true
-let wanted = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : ["vi-VT", "en-US"]
+let wanted = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : ["vi-VT", "en-US", "ko-KR", "zh-Hans", "zh-Hant"]
 // Older macOS reads fewer languages (Vietnamese needs macOS 14): keep the ones this Mac has.
 var supported = ["en-US"]
 if #available(macOS 12.0, *) { supported = (try? request.supportedRecognitionLanguages()) ?? supported }
 let languages = wanted.filter { supported.contains($0) }
+if #available(macOS 13.0, *) { request.automaticallyDetectsLanguage = languages.count > 1 }
 if !languages.isEmpty { request.recognitionLanguages = languages }
 
 do {

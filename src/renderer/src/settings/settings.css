@@ -154,7 +154,18 @@
 
 /* About */
 .st-about { padding: 24px 0 20px; text-align: center; }
+.st-about-logo { display: block; width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 15px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .st-app { font-size: 20px; font-weight: 600; }
+
+/* OCR language chips */
+.st-lang-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-width: 380px; }
+.st-lang-chip {
+  height: 26px; padding: 0 9px; border: 0; border-radius: 13px; font: 500 12px/1 inherit; cursor: pointer;
+  background: var(--ui-hover); color: var(--ui-fg-dim); box-shadow: inset 0 0 0 .5px var(--st-card-edge);
+}
+.st-lang-chip:hover:not(:disabled) { color: var(--ui-fg); }
+.st-lang-chip.active { background: var(--ui-active-bg); color: var(--ui-active-fg); box-shadow: var(--ui-active-shadow); }
+.st-lang-chip:disabled { opacity: .85; cursor: default; }
 
 /* Gradient / color libraries */
 .st-lib-head { min-height: 40px; }

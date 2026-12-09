@@ -5,14 +5,16 @@ import SnapkitCore
 final class OcrPanelView: NSView, NSTextViewDelegate {
   /** Liquid Glass: what's under the panel, blurred (set by capture mode). */
   var backdrop: GlassBackdrop?
-  static let size = CGSize(width: 300, height: 200)
+  static let size = CGSize(width: 320, height: 206)
   private let theme: Theme
   private let scroll = NSScrollView()
   let text = NSTextView()
-  private let ms: Int
+  private var ms: Int
+  private(set) var presetId = "auto"
+  private var rereading = false
   var onCopy: (String) -> Void = { _ in }
   var onClose: () -> Void = {}
-  private var hovered: String?
+  var onSelectPreset: (String, [String]?) -> Void = { _, _ in }
 
   init(lines: [TextRecognition.Line], ms: Int, theme: Theme) {
     self.theme = theme
@@ -24,7 +26,7 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     s.shadowBlurRadius = 24
     s.shadowOffset = NSSize(width: 0, height: -6)
     shadow = s
-    scroll.frame = CGRect(x: 10, y: 34, width: 280, height: 200 - 34 - 46)
+    scroll.frame = CGRect(x: 10, y: 34, width: OcrPanelView.size.width - 20, height: OcrPanelView.size.height - 34 - 46)
     scroll.hasVerticalScroller = true
     scroll.scrollerStyle = .overlay
     scroll.drawsBackground = false
@@ -45,8 +47,7 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     para.lineHeightMultiple = 1.5
     text.defaultParagraphStyle = para
     text.typingAttributes = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: theme.foreground, .paragraphStyle: para]
-    text.string = lines.map(\.text).joined(separator: "\n")
-    text.textStorage?.setAttributes(text.typingAttributes, range: NSRange(location: 0, length: (text.string as NSString).length))
+    setLines(lines)
     text.delegate = self
     scroll.documentView = text
     addSubview(scroll)
@@ -57,12 +58,41 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func rightMouseDown(with event: NSEvent) {}
 
+  private func setLines(_ lines: [TextRecognition.Line]) {
+    text.string = lines.map(\.text).joined(separator: "\n")
+    text.textStorage?.setAttributes(text.typingAttributes, range: NSRange(location: 0, length: (text.string as NSString).length))
+  }
+
+  /** Update state while re-reading or once a new language preset result arrives. */
+  func update(lines: [TextRecognition.Line]?, ms: Int? = nil, presetId: String? = nil, rereading: Bool = false) {
+    if let presetId { self.presetId = presetId }
+    if let ms { self.ms = ms }
+    self.rereading = rereading
+    if let lines { setLines(lines) }
+    needsDisplay = true
+  }
+
+  func selectPreset(_ id: String) {
+    guard !rereading, let preset = OcrText.panelPresets.first(where: { $0.id == id }) else { return }
+    onSelectPreset(preset.id, preset.languages)
+  }
+
   var lineCount: Int {
     let t = text.string.trimmingCharacters(in: .whitespacesAndNewlines)
     return t.isEmpty ? 0 : t.components(separatedBy: "\n").count
   }
 
+  private var presetLabel: String {
+    (OcrText.panelPresets.first { $0.id == presetId }?.label ?? "Auto") + " ▾"
+  }
+
   private var closeRect: CGRect { CGRect(x: bounds.maxX - 30, y: 8, width: 20, height: 20) }
+  private var langRect: CGRect {
+    let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+    let w = ceil(NSAttributedString(string: presetLabel, attributes: [.font: font]).size().width) + 14
+    return CGRect(x: closeRect.minX - 6 - w, y: 8, width: w, height: 20)
+  }
+
   private func buttonRect(_ id: String) -> CGRect {
     let font = NSFont.systemFont(ofSize: 12)
     let copyW = NSAttributedString(string: "Copy text", attributes: [.font: font]).size().width + 20
@@ -90,15 +120,34 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     return super.performKeyEquivalent(with: e)
   }
 
-  /** Join the lines into one. */
+  /** Join the lines into one (CJK-aware: no extra space between Han characters). */
   func oneLine() {
-    text.string = text.string.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    text.string = OcrText.joinOneLine(text.string)
     needsDisplay = true
+  }
+
+  @objc private func pickPreset(_ item: NSMenuItem) {
+    guard let id = item.representedObject as? String else { return }
+    selectPreset(id)
+  }
+
+  private func showPresetMenu() {
+    guard !rereading else { return }
+    let menu = NSMenu()
+    for p in OcrText.panelPresets {
+      let item = NSMenuItem(title: p.label, action: #selector(pickPreset(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = p.id
+      item.state = p.id == presetId ? .on : .off
+      menu.addItem(item)
+    }
+    menu.popUp(positioning: nil, at: CGPoint(x: langRect.minX, y: langRect.maxY + 2), in: self)
   }
 
   override func mouseDown(with e: NSEvent) {
     let p = convert(e.locationInWindow, from: nil)
     if closeRect.contains(p) { onClose() }
+    else if langRect.contains(p) { showPresetMenu() }
     else if buttonRect("copy").contains(p) { onCopy(text.string) }
     else if buttonRect("one").contains(p) { oneLine() }
   }
@@ -107,9 +156,20 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
     theme.drawPanel(bounds, radius: theme.radius, backdrop: theme.glass ? backdrop?(self) : nil, in: ctx)
     let n = lineCount
-    let head = NSAttributedString(string: "\(n) line\(n == 1 ? "" : "s") · \(String(format: "%.1f", Double(ms) / 1000)) s",
+    let headText = rereading ? "Reading…" : "\(n) line\(n == 1 ? "" : "s") · \(String(format: "%.1f", Double(ms) / 1000)) s"
+    let head = NSAttributedString(string: headText,
                                   attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: theme.foreground.withAlphaComponent(0.65)])
     head.draw(at: CGPoint(x: 10, y: 18 - head.size().height / 2))
+
+    // Language preset pill next to the close button
+    let lr = langRect
+    theme.hover.setFill()
+    NSBezierPath(roundedRect: lr, xRadius: 5, yRadius: 5).fill()
+    let ls = NSAttributedString(string: presetLabel,
+                                attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                                             .foregroundColor: theme.foreground.withAlphaComponent(rereading ? 0.45 : 0.85)])
+    ls.draw(at: CGPoint(x: lr.midX - ls.size().width / 2, y: lr.midY - ls.size().height / 2))
+
     Icons.draw("close", in: closeRect, size: 14, color: theme.foreground.withAlphaComponent(0.65), ctx: ctx)
     for (id, label, primary) in [("one", "One line", false), ("copy", "Copy text", true)] {
       let r = buttonRect(id)

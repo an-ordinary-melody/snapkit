@@ -54,7 +54,14 @@ let defaultSettingsJSON = #"""
   "ocr": {
     "engine": "auto",
     "textButton": "panel",
-    "vietnamese": "auto"
+    "vietnamese": "auto",
+    "languages": [
+      "vi",
+      "en",
+      "ko",
+      "zh-Hans",
+      "zh-Hant"
+    ]
   },
   "compress": {
     "enabled": false,

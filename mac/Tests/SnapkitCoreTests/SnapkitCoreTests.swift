@@ -457,3 +457,14 @@ func json(_ s: String) -> JSON { try! JSON.parse(s) }
     expect(s(w, h), "240x135", "\(Int(w))x\(Int(h)): the standard 16:9 preview")
   }
 }
+
+// OCR languages and CJK-aware one-line joining (shared/ocr.test.ts)
+@Test("ocr languages and CJK joining") func ocrLanguagesAndCjkJoining() throws {
+  expect(SettingsRules.defaults.ocr.languages, ["vi", "en", "ko", "zh-Hans", "zh-Hant"], "macOS defaults include Korean and Chinese")
+  expect(OcrText.visionLanguages(for: ["vi", "en", "ko", "zh-Hans", "zh-Hant"]), ["vi-VT", "en-US", "ko-KR", "zh-Hans", "zh-Hant"], "maps Snapkit ids to Vision codes")
+  expect(OcrText.visionLanguages(for: []), ["vi-VT", "en-US", "ko-KR", "zh-Hans", "zh-Hant"], "empty list falls back to defaults")
+  expect(OcrText.joinOneLine("Snapkit reads text\nXin chào thế giới"), "Snapkit reads text Xin chào thế giới", "joins Latin/Vietnamese with a space")
+  expect(OcrText.joinOneLine("안녕하세요\n한국어 테스트"), "안녕하세요 한국어 테스트", "joins Korean lines with a space")
+  expect(OcrText.joinOneLine("你好，这是简体中文\n欢迎使用截图工具"), "你好，这是简体中文欢迎使用截图工具", "joins Chinese lines without inserting a space")
+  expect(OcrText.joinOneLine("繁體中文測試\nSnapkit 2041"), "繁體中文測試 Snapkit 2041", "keeps a space between Chinese and Latin")
+}

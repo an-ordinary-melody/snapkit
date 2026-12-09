@@ -4,6 +4,7 @@ import { FEATURES } from '@shared/features'
 import { HISTORY_LIMITS } from '@shared/history'
 import type { HistoryUsage, LoginItemState, SettingsSnapshot, UpdateCheck } from '@shared/ipc'
 import { dateStamp, fileName, type NameRule } from '@shared/naming'
+import { OCR_LANGUAGES, selectWindowsOcrEngine, type OcrLanguage } from '@shared/ocr'
 import { ColorField, formatAccelerator, Group, HotkeyField, NumberField, Row, Segmented, SliderField, Toggle } from './controls'
 import type { SectionProps } from './Settings'
 
@@ -30,11 +31,41 @@ export function General({ snap, set }: SectionProps) {
             onChange={(textButton) => set({ ocr: { textButton } })}
           />
         </Row>
-        {snap.ocrVietnamese !== null && (
-          <Row label="Read Vietnamese" desc="Windows' own text recognition has no Vietnamese, so Snapkit uses Tesseract for it. Downloads about 7 MB the first time.">
-            <Toggle label="Read Vietnamese" value={snap.ocrVietnamese} onChange={(v) => set({ ocr: { vietnamese: v ? 'on' : 'off' } })} />
-          </Row>
-        )}
+        <Row
+          label="OCR languages"
+          desc={
+            api.platform === 'darwin'
+              ? 'Apple Vision detects all enabled languages automatically.'
+              : selectWindowsOcrEngine(snap.ocrLanguages, snap.ocrWindowsLanguages) === 'windows'
+                ? 'Uses Windows OCR for these languages.'
+                : 'Uses Tesseract for these languages (downloads ~1–5 MB per language on first use).'
+          }
+        >
+          <div className="st-lang-chips" role="group" aria-label="OCR languages">
+            {OCR_LANGUAGES.map((lang) => {
+              const active = snap.ocrLanguages.includes(lang.id)
+              const toggle = () => {
+                const next: OcrLanguage[] = active
+                  ? snap.ocrLanguages.filter((id) => id !== lang.id)
+                  : [...snap.ocrLanguages, lang.id]
+                if (next.length === 0) return
+                set({ ocr: { languages: next } })
+              }
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  className={`st-lang-chip${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  disabled={active && snap.ocrLanguages.length === 1}
+                  onClick={toggle}
+                >
+                  {lang.label}
+                </button>
+              )
+            })}
+          </div>
+        </Row>
         <Row label="Copy last area right away" desc="For Capture last area. Off: opens capture mode with the area selected.">
           <Toggle label="Copy last area right away" value={s.capture.lastAreaInstant} onChange={(lastAreaInstant) => set({ capture: { lastAreaInstant } })} />
         </Row>
@@ -355,6 +386,16 @@ export function About({ snap, set }: SectionProps) {
   return (
     <>
       <div className="st-about">
+        <svg className="st-about-logo" viewBox="0 0 843 843" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M842.631 210.658V631.973C842.631 748.238 748.238 842.631 631.973 842.631H210.658C94.393 842.631 0 748.238 0 631.973V210.658C0 94.3931 94.393 0 210.658 0H631.973C748.238 0 842.631 94.3931 842.631 210.658Z" fillRule="evenodd" clipRule="evenodd" fill="url(#st-about-logo-bg)" />
+          <path d="M504.848 297.553C554.195 263.734 592.115 307.631 580.64 340.01C569.054 372.698 440.908 451.085 439.835 459.702C438.74 468.524 458.503 457.043 459.913 456.224C464.255 453.702 502.076 431.73 522.062 464.776C539.181 493.08 517.901 515.767 512.047 522.205L512.048 522.206C510.937 523.548 510.536 525.339 510.967 527.026C511.713 529.972 514.685 529.196 519.612 527.229C564.543 509.292 587.818 568.451 547.163 607.111C537.493 616.307 428.212 720.226 426.131 721.894C305.779 818.342 126.998 695.017 177.546 556.369C201.999 489.298 254.367 489.883 210.762 339.94C191.618 274.108 283.191 260.708 314.911 339.976C334.356 388.569 321.255 426.661 321.496 427.207C328.764 443.634 329.362 417.819 504.848 297.553ZM332.485 183.203C343.811 176.062 358.804 179.459 365.945 190.785L403.438 250.249C410.579 261.575 407.182 276.568 395.856 283.708C384.531 290.849 369.537 287.452 362.396 276.126L324.903 216.663C317.762 205.337 321.16 190.344 332.485 183.203ZM580.556 175.833C590.825 167.24 606.137 168.601 614.729 178.87C623.322 189.139 621.961 204.45 611.692 213.043L564.649 252.409C554.38 261.001 539.069 259.641 530.476 249.372C521.883 239.103 523.244 223.791 533.513 215.198L580.556 175.833ZM451.893 129.431C455 116.407 468.096 108.356 481.12 111.463C494.144 114.571 502.195 127.666 499.088 140.69L479.645 222.193C476.538 235.217 463.442 243.268 450.418 240.161C437.394 237.054 429.342 223.958 432.449 210.934L451.893 129.431Z" fill="white" />
+          <defs>
+            <linearGradient id="st-about-logo-bg" x1="669.5" y1="56.5" x2="115.5" y2="806.5" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#4680F5" />
+              <stop offset="1" stopColor="#362EEC" />
+            </linearGradient>
+          </defs>
+        </svg>
         <div className="st-app">Snapkit</div>
         <div className="st-muted">Version {snap.version}</div>
       </div>

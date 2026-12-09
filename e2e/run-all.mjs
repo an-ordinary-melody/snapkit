@@ -96,6 +96,7 @@ const SUITES = {
     [/copy right away: true \| note: Copied \d lines? of text \| closed: true/, 'Copy right away copies at once, with a message'],
     [/empty area: No text found \| still capturing: true/, 'an area without text says so'],
     [/preview Text button:\s*Copied \d+ lines \| copied: true/, 'the floating preview copies its text'],
+    [/cjk switcher: true/, 'Copy text reads Korean, Simplified Chinese and Traditional Chinese via the language switcher'],
     [/renderer errors: none/, 'no page errors']
   ],
   textedit: [

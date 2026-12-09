@@ -443,7 +443,7 @@ final class CaptureController: OverlayViewDelegate, FloatingDelegate {
 
   func floatingCopyText(_ png: Data, done: @escaping (Int) -> Void) {
     guard let img = NSBitmapImageRep(data: png)?.cgImage else { return done(-1) }
-    TextRecognition.recognize(img) { result, _ in
+    TextRecognition.recognize(img, languages: store.current.ocr.languages) { result, _ in
       switch result {
       case let .success(lines):
         if !lines.isEmpty {

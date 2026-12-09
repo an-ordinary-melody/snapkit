@@ -159,7 +159,7 @@ enum TestHook {
       var texts: [String] = []
       func next(_ i: Int) {
         guard i < tiles.count else { return reply(.object([("texts", .array(texts.map { .string($0) }))])) }
-        TextRecognition.recognize(tiles[i]) { result, _ in
+        TextRecognition.recognize(tiles[i], languages: ["en"]) { result, _ in
           texts += ((try? result.get()) ?? []).map(\.text)
           next(i + 1)
         }

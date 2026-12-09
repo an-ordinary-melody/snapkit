@@ -365,6 +365,25 @@ const SUITES = {
     s = await waitFor((s) => s.note)
     check(s.note === 'No text found' && s.capturing, 'an area without text says so', s.note)
     send('key', 'esc')
+
+    // Korean + Simplified & Traditional Chinese card at (100, 280)-(700, 490).
+    send('capture')
+    send('select', 90, 270, 640, 230)
+    send('key', 'x')
+    s = await waitFor((s) => s.ocrPanel, 30000)
+    check(
+      /안녕하세요 한국어 테스트/.test(s.ocrPanel ?? '') && /你好.*简体中文测试/.test(s.ocrPanel ?? '') && /繁體中文測試工具/.test(s.ocrPanel ?? ''),
+      'Copy text reads Korean, Simplified Chinese and Traditional Chinese',
+      JSON.stringify(s.ocrPanel)
+    )
+    send('ocr-panel', 'one')
+    send('ocr-panel', 'copy')
+    s = await waitFor((s) => !s.capturing)
+    check(
+      /안녕하세요 한국어 테스트 你好.*简体中文测试繁體中文測試工具/.test(s.clipboardText ?? ''),
+      'One line keeps spaces for Korean and omits spaces between Chinese lines',
+      JSON.stringify(s.clipboardText)
+    )
   },
 
   async preview() {

@@ -147,7 +147,13 @@ body { font: 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, 
   position: absolute; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--ui-radius); cursor: default; z-index: 5;
   background: var(--ui-bg); backdrop-filter: var(--ui-blur); -webkit-backdrop-filter: var(--ui-blur); box-shadow: var(--ui-shadow), var(--ui-rim); color: var(--ui-fg);
 }
-.ocr-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ui-fg-dim); }
+.ocr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ui-fg-dim); }
+.ocr-head-right { display: flex; align-items: center; gap: 4px; }
+.ocr-lang {
+  height: 20px; padding: 0 4px; border: 0; border-radius: 4px; font: 500 11px/1 inherit;
+  background: var(--ui-hover); color: var(--ui-fg); cursor: pointer; outline: none;
+}
+.ocr-lang:disabled { opacity: .55; cursor: default; }
 .ocr-head button { border: 0; background: none; color: inherit; cursor: pointer; padding: 2px; border-radius: 4px; display: flex; }
 .ocr-head button:hover { background: var(--ui-hover); }
 .ocr-panel textarea {
