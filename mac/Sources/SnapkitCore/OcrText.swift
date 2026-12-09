@@ -30,10 +30,10 @@ public enum OcrText {
 
   public static let panelPresets: [PanelPreset] = [
     .init(id: "auto", label: "Auto", languages: nil),
-    .init(id: "vi+en", label: "EN / VI", languages: ["vi", "en"]),
-    .init(id: "ko", label: "한국어", languages: ["ko", "en"]),
-    .init(id: "zh-Hans", label: "简体中文", languages: ["zh-Hans", "en"]),
-    .init(id: "zh-Hant", label: "繁體中文", languages: ["zh-Hant", "en"])
+    .init(id: "vi+en", label: "English / Vietnamese", languages: ["vi", "en"]),
+    .init(id: "ko", label: "Korean", languages: ["ko", "en"]),
+    .init(id: "zh-Hans", label: "Chinese (Simplified)", languages: ["zh-Hans", "en"]),
+    .init(id: "zh-Hant", label: "Chinese (Traditional)", languages: ["zh-Hant", "en"])
   ]
 
   /** Map Snapkit language ids to Apple Vision recognition language tags. */

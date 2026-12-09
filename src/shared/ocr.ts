@@ -31,10 +31,10 @@ export interface OcrPanelPreset {
 
 export const OCR_PANEL_PRESETS: readonly OcrPanelPreset[] = [
   { id: 'auto', label: 'Auto', languages: null },
-  { id: 'vi+en', label: 'EN / VI', languages: ['vi', 'en'] },
-  { id: 'ko', label: '한국어', languages: ['ko', 'en'] },
-  { id: 'zh-Hans', label: '简体中文', languages: ['zh-Hans', 'en'] },
-  { id: 'zh-Hant', label: '繁體中文', languages: ['zh-Hant', 'en'] }
+  { id: 'vi+en', label: 'English / Vietnamese', languages: ['vi', 'en'] },
+  { id: 'ko', label: 'Korean', languages: ['ko', 'en'] },
+  { id: 'zh-Hans', label: 'Chinese (Simplified)', languages: ['zh-Hans', 'en'] },
+  { id: 'zh-Hant', label: 'Chinese (Traditional)', languages: ['zh-Hant', 'en'] }
 ] as const
 
 export function isOcrLanguage(v: unknown): v is OcrLanguage {
