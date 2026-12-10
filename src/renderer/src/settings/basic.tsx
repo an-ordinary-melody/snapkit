@@ -36,9 +36,16 @@ export function General({ snap, set }: SectionProps) {
           desc={
             api.platform === 'darwin'
               ? 'Apple Vision detects all enabled languages automatically.'
-              : selectWindowsOcrEngine(snap.ocrLanguages, snap.ocrWindowsLanguages) === 'windows'
-                ? 'Uses Windows OCR for these languages.'
-                : 'Uses Tesseract for these languages (downloads ~1–5 MB per language on first use).'
+              : (() => {
+                  const eng = selectWindowsOcrEngine(snap.ocrLanguages, snap.ocrWindowsLanguages)
+                  if (eng === 'windows') return 'Uses Windows OCR for these languages.'
+                  if (eng === 'rapidocr') {
+                    return snap.ocrLanguages.includes('vi')
+                      ? 'Uses RapidOCR (ONNX) for Korean/Chinese (~18 MB on first use) and Tesseract for Vietnamese.'
+                      : 'Uses RapidOCR (ONNX) for Korean/Chinese (downloads ~18 MB on first use).'
+                  }
+                  return 'Uses Tesseract for Vietnamese (downloads ~7 MB on first use).'
+                })()
           }
         >
           <div className="st-lang-chips" role="group" aria-label="OCR languages">

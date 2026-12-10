@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { FEATURES } from '@shared/features'
 import type { CaptureDoc, OcrResult } from '@shared/ipc'
-import type { OcrLanguage } from '@shared/ocr'
+import { OCR_LANGUAGE_IDS, type OcrLanguage } from '@shared/ocr'
 import { visibleFeatures, type CompressPreset, type Settings } from '@shared/settings'
 import { AnnotationLayer, handledEvents, type AnnotationLayerHandle } from './annotate/AnnotationLayer'
 import { commit, emptyHistory, moveShape, redo, remove, undo, upsert, type History, type Shape, type Style, type ToolId } from './annotate/model'
@@ -447,8 +447,15 @@ export function Overlay() {
       }
       const text = res.lines.map((l) => l.text).join('\n')
       if (!text.trim()) {
-        setOcr(null)
+        // When not every language is enabled (e.g. Windows defaults), still open the panel so the user
+        // can switch to Korean / Chinese in one click instead of hitting a dead end.
+        const allLangs = cap.settings.ocr.languages.length >= OCR_LANGUAGE_IDS.length
         setNote('No text found')
+        if (cap.settings.ocr.textButton === 'panel' && !allLangs) {
+          setOcr({ reading: false, preset: 'auto', png, result: res })
+        } else {
+          setOcr(null)
+        }
         return
       }
       if (cap.settings.ocr.textButton === 'panel') return setOcr({ reading: false, preset: 'auto', png, result: res })

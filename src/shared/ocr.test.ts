@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_MAC_OCR_LANGUAGES,
   detectSystemOcrLanguages,
+  hasCjkCharacters,
   joinOcrOneLine,
   normalizeTesseractCjkText,
   resolveOcrLanguages,
   selectWindowsOcrEngine,
   visionLanguageCode,
+  wantsCjkOcr,
   windowsHasLanguage
 } from './ocr'
 
@@ -59,14 +61,20 @@ describe('Windows OCR routing', () => {
     expect(windowsHasLanguage('vi', ['en-US', 'ko-KR'])).toBe(false)
   })
 
-  it('picks Windows OCR when one non-English pack is installed, otherwise Tesseract', () => {
+  it('picks RapidOCR for Korean/Chinese, Tesseract for Vietnamese, and Windows OCR for English', () => {
     expect(selectWindowsOcrEngine(['en'], ['en-US'])).toBe('windows')
-    expect(selectWindowsOcrEngine(['ko', 'en'], ['en-US', 'ko-KR'])).toBe('windows')
-    expect(selectWindowsOcrEngine(['ko', 'en'], ['en-US'])).toBe('tesseract')
-    expect(selectWindowsOcrEngine(['zh-Hans', 'en'], ['en-US', 'zh-Hans-CN'])).toBe('windows')
-    expect(selectWindowsOcrEngine(['zh-Hant', 'en'], ['en-US', 'zh-Hans-CN'])).toBe('tesseract')
+    expect(selectWindowsOcrEngine(['en'], [])).toBe('tesseract')
+    expect(selectWindowsOcrEngine(['ko', 'en'], ['en-US', 'ko-KR'])).toBe('rapidocr')
+    expect(selectWindowsOcrEngine(['ko', 'en'], ['en-US'])).toBe('rapidocr')
+    expect(selectWindowsOcrEngine(['zh-Hans', 'en'], ['en-US', 'zh-Hans-CN'])).toBe('rapidocr')
+    expect(selectWindowsOcrEngine(['zh-Hant', 'en'], ['en-US'])).toBe('rapidocr')
     expect(selectWindowsOcrEngine(['vi', 'en'], ['en-US'])).toBe('tesseract')
-    expect(selectWindowsOcrEngine(['ko', 'zh-Hans', 'en'], ['en-US', 'ko-KR', 'zh-Hans-CN'])).toBe('tesseract')
+    expect(selectWindowsOcrEngine(['vi', 'ko', 'en'], ['en-US'])).toBe('rapidocr')
+    expect(wantsCjkOcr(['vi', 'en'])).toBe(false)
+    expect(wantsCjkOcr(['vi', 'ko', 'en'])).toBe(true)
+    expect(hasCjkCharacters('언니가 불편해?')).toBe(true)
+    expect(hasCjkCharacters('你好世界')).toBe(true)
+    expect(hasCjkCharacters('Hóa đơn số 2041')).toBe(false)
   })
 })
 

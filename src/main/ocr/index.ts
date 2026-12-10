@@ -2,10 +2,11 @@ import { execFileSync } from 'child_process'
 import { app, clipboard } from 'electron'
 import { existsSync } from 'fs'
 import type { OcrResult } from '@shared/ipc'
-import { resolveOcrLanguages, sanitizeOcrLanguages, selectWindowsOcrEngine, visionLanguageCode, type OcrLanguage } from '@shared/ocr'
+import { hasCjkCharacters, resolveOcrLanguages, sanitizeOcrLanguages, selectWindowsOcrEngine, visionLanguageCode, wantsCjkOcr, type OcrLanguage } from '@shared/ocr'
 import { log } from '../log'
 import { getSettings } from '../settings'
 import { helperEngine, helperPath } from './helper'
+import { rapidocr } from './rapidocr'
 import { tesseract } from './tesseract'
 import type { OcrEngine } from './types'
 
@@ -28,7 +29,7 @@ const windows = helperEngine({
 })
 
 /** Every engine Snapkit knows. Add new ones here. */
-export const OCR_ENGINES: OcrEngine[] = [vision, windows, tesseract]
+export const OCR_ENGINES: OcrEngine[] = [vision, windows, rapidocr, tesseract]
 
 /** For the settings window: this OS's engines and whether each can run here. */
 export function ocrEngineInfo() {
@@ -60,8 +61,8 @@ export function activeOcrLanguages(): OcrLanguage[] {
 }
 
 /**
- * 'auto' picks this OS's own engine, except on Windows when Tesseract is needed
- * (Vietnamese, a Korean/Chinese language without a Windows OCR pack, or multiple non-English scripts).
+ * 'auto' picks this OS's own engine, except on Windows where RapidOCR (ONNX) reads
+ * Korean/Chinese (including stylized subtitles) and Tesseract reads Vietnamese.
  * An engine id forces that one.
  */
 export function ocrEngineFor(choice = 'auto', languages: readonly OcrLanguage[] = activeOcrLanguages()): OcrEngine | null {
@@ -90,8 +91,25 @@ export async function recognizeText(png: Buffer, overrideLanguages?: readonly Oc
   const engine = ocrEngineFor(choice, languages)
   if (!engine) throw new Error('No text recognition on this computer')
   const t0 = Date.now()
-  const lines = await engine.recognize(png, languages)
+  let used = engine
+  let lines = await engine.recognize(png, languages)
+  // Windows auto hybrid: if both Vietnamese and Korean/Chinese are enabled, RapidOCR runs first.
+  // When no Korean/Chinese characters were found, hand off to Tesseract so Vietnamese diacritics stay intact.
+  if (
+    process.platform === 'win32' &&
+    choice === 'auto' &&
+    engine.id === 'rapidocr' &&
+    languages.includes('vi') &&
+    wantsCjkOcr(languages) &&
+    !hasCjkCharacters(lines.map((l) => l.text).join(''))
+  ) {
+    const viLines = await tesseract.recognize(png, ['vi', 'en'])
+    if (viLines.length > 0) {
+      lines = viLines
+      used = tesseract
+    }
+  }
   const ms = Date.now() - t0
-  log(`[ocr] ${engine.id} (${languages.join(',')}): ${lines.length} line(s) in ${ms} ms`)
-  return { lines, engine: engine.id, ms }
+  log(`[ocr] ${used.id} (${languages.join(',')}): ${lines.length} line(s) in ${ms} ms`)
+  return { lines, engine: used.id, ms }
 }

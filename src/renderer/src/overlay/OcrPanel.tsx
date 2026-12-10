@@ -84,6 +84,7 @@ export function OcrPanel(props: {
       <textarea
         ref={ref}
         value={text}
+        placeholder={rereading ? 'Reading…' : canSwitchLang ? 'No text found. Try another language above.' : 'No text found.'}
         spellCheck={false}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

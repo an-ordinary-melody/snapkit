@@ -20,6 +20,7 @@ extraResources:
     filter: ["*.png"]
 asarUnpack:
   - "**/*.node"
+  - "node_modules/onnxruntime-node/bin/**"
 npmRebuild: false
 afterPack: build/after-pack.cjs # Electron fuses + macOS ad-hoc signing
 # Snapkit's UI is English: keep only Chromium's English language packs (Windows: locales/*.pak;
@@ -31,9 +32,11 @@ mac:
   files:
     - "!node_modules/koffi/**"
     - "!node_modules/@koromix/**"
-    # Tesseract only reads Vietnamese on Windows (macOS's own text recognition has it).
+    # Tesseract & ONNX Runtime only run on Windows (macOS's own Vision has all languages).
     - "!node_modules/tesseract.js/**"
     - "!node_modules/tesseract.js-core/**"
+    - "!node_modules/onnxruntime-node/**"
+    - "!node_modules/onnxruntime-common/**"
   # Liquid Glass icon (macOS 26+): build/Assets.car, compiled from build/AppIcon.icon by the
   # "Mac icon" workflow, plus the flattened AppIcon.icns it makes for older macOS.
   icon: build/AppIcon.icns
@@ -59,11 +62,15 @@ dmg:
 
 win:
   # Tesseract (Vietnamese text): only the WebAssembly builds Node loads (SIMD, and plain for old CPUs).
+  # ONNX Runtime (RapidOCR Korean/Chinese): only win32/x64 native binaries.
   files:
     - "!node_modules/tesseract.js/{dist,docs,examples,scripts}/**"
     - "!node_modules/tesseract.js-core/*.wasm.js"
     - "!node_modules/tesseract.js-core/tesseract-core.{js,wasm}"
     - "!node_modules/tesseract.js-core/tesseract-core-simd.{js,wasm}"
+    - "!node_modules/onnxruntime-node/bin/**/linux/**"
+    - "!node_modules/onnxruntime-node/bin/**/darwin/**"
+    - "!node_modules/onnxruntime-node/bin/**/win32/arm64/**"
   icon: build/icon-win.png # full-size tile (build/icon.png is inset for macOS); made by scripts/make-icons.cjs
   # Text recognition helper (Windows OCR), built by scripts/build-ocr.mjs.
   extraResources:

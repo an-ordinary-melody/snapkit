@@ -76,17 +76,26 @@ export function windowsHasLanguage(lang: OcrLanguage, installedTags: readonly st
   }
 }
 
+/** Whether `text` contains Korean Hangul or Chinese Han characters. */
+export function hasCjkCharacters(text: string): boolean {
+  return /[\p{Script=Hangul}\p{Script=Han}]/u.test(text)
+}
+
+/** Whether `requested` includes Korean or Chinese. */
+export function wantsCjkOcr(requested: readonly OcrLanguage[]): boolean {
+  return requested.some((l) => l === 'ko' || l === 'zh-Hans' || l === 'zh-Hant')
+}
+
 /**
  * Pick the best automatic engine on Windows for `requested` languages:
- * - Windows OCR only runs one language per call (and also reads ASCII/English inside a CJK engine).
- * - Use Windows OCR when at most one non-English language is requested and its Windows OCR pack is installed.
- * - Otherwise (Vietnamese, missing Windows language pack, or multiple non-English scripts at once) use Tesseract.
+ * - Korean / Chinese: RapidOCR (ONNX PP-OCRv5) for high accuracy on subtitles and complex backgrounds without Windows Language Packs.
+ * - Vietnamese (without Korean/Chinese): Tesseract (full Vietnamese diacritics).
+ * - English only: Windows OCR when available, else Tesseract.
  */
-export function selectWindowsOcrEngine(requested: readonly OcrLanguage[], installedWindowsTags: readonly string[]): 'windows' | 'tesseract' {
-  const nonEn = requested.filter((l) => l !== 'en')
-  if (nonEn.length === 0) return installedWindowsTags.length > 0 ? 'windows' : 'tesseract'
-  if (nonEn.length === 1) return windowsHasLanguage(nonEn[0], installedWindowsTags) ? 'windows' : 'tesseract'
-  return 'tesseract'
+export function selectWindowsOcrEngine(requested: readonly OcrLanguage[], installedWindowsTags: readonly string[]): 'windows' | 'rapidocr' | 'tesseract' {
+  if (wantsCjkOcr(requested)) return 'rapidocr'
+  if (requested.includes('vi')) return 'tesseract'
+  return installedWindowsTags.length > 0 ? 'windows' : 'tesseract'
 }
 
 /** Keep only valid, unique language ids in order. */

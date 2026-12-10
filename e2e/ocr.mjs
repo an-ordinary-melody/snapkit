@@ -92,6 +92,9 @@ try {
   await overlay().keyboard.press('x')
   await overlay().waitForSelector('.ocr-note', { timeout: 30000 }).catch(() => {})
   console.log('empty area:', await overlay().$eval('.ocr-note', (e) => e.textContent).catch(() => 'no message'), '| still capturing:', await capturing())
+  if (await overlay().$('.ocr-panel')) {
+    await overlay().keyboard.press('Escape'); await wait(200)
+  }
   await overlay().keyboard.press('Escape'); await wait(400)
   // The floating preview's Text button reads the copied image.
   await overlay().evaluate(() => window.snapkit.settingsUpdate({ pin: { afterCopy: true } })); await wait(300)
