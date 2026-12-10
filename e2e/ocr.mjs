@@ -122,10 +122,8 @@ try {
   await overlay().waitForSelector('.ocr-panel textarea', { timeout: 120000 })
   const waitReread = async (preset) => {
     await overlay().selectOption('.ocr-lang', preset)
-    await overlay().waitForFunction(() => {
-      const el = document.querySelector('.ocr-lang')
-      return el && !el.disabled
-    }, undefined, { timeout: 120000 })
+    await wait(150)
+    await overlay().waitForSelector('.ocr-lang:not(:disabled)', { timeout: 120000 })
     return overlay().$eval('.ocr-panel textarea', (t) => t.value)
   }
   const koText = norm(await waitReread('ko'))
