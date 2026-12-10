@@ -5,7 +5,7 @@
     "intro": "Korean and Chinese OCR on Mac and Windows, plus the Snapkit logo in About and the Mac Liquid Glass icon.",
     "items": [
       {
-        "text": "**Korean and Chinese OCR (Simplified & Traditional).** Capture Text (`⌥⇧T`, Windows: `Alt+Shift+T`, or `X` in capture mode) now reads English, Vietnamese, Korean, Simplified Chinese and Traditional Chinese offline. On Mac, Apple Vision detects all enabled languages automatically in one pass; on Windows, Snapkit uses Windows OCR when the language pack is installed and Tesseract otherwise.",
+        "text": "**Korean and Chinese OCR (Simplified & Traditional).** Capture Text (`⌥⇧T`, Windows: `Alt+Shift+T`, or `X` in capture mode) now reads English, Vietnamese, Korean, Simplified Chinese and Traditional Chinese offline. On Mac, Apple Vision detects all enabled languages automatically in one pass; on Windows, Snapkit uses RapidOCR (PP-OCRv5 ONNX) for Korean & Chinese (including video subtitles on complex backgrounds), Windows OCR for English, and Tesseract for Vietnamese.",
         "sub": []
       },
       {
@@ -13,7 +13,7 @@
         "sub": []
       },
       {
-        "text": "**Quick language switcher in the text panel.** Switch languages (`Auto`, `English / Vietnamese`, `Korean`, `Chinese (Simplified)`, `Chinese (Traditional)`) right from the OCR panel header to re-read the same area without capturing again.",
+        "text": "**Quick language switcher in the text panel.** Switch languages (`Auto`, `English / Vietnamese`, `Korean`, `Chinese (Simplified)`, `Chinese (Traditional)`) right from the OCR panel header to re-read the same area without capturing again. Even if an initial read finds no text when only some languages are enabled, the panel stays open so you can try another language in one click.",
         "sub": []
       },
       {

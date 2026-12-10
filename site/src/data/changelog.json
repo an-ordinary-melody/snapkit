@@ -5,7 +5,7 @@
     "upTo": "0.3.5",
     "items": [
       "Capture Text (OCR) now reads Korean, Simplified Chinese and Traditional Chinese alongside English and Vietnamese, offline",
-      "Pick enabled languages in Settings → General → OCR languages (Apple Vision auto-detects all of them on Mac; Windows uses Windows OCR when the language pack is installed and Tesseract otherwise)",
+      "Pick enabled languages in Settings → General → OCR languages (Apple Vision auto-detects all of them on Mac; Windows uses RapidOCR PP-OCRv5 ONNX for Korean & Chinese, Windows OCR for English, and Tesseract for Vietnamese)",
       "Quick language switcher right inside the OCR panel header to re-read an area without capturing again",
       "Smarter One line button that joins Chinese lines without extra spaces while keeping normal spacing for Korean, Vietnamese and English",
       "Snapkit logo in Settings → About and Liquid Glass app icon bundled in the native Mac app"
