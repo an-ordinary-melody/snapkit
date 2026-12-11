@@ -94,6 +94,12 @@ export function OcrPanel(props: {
           } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
             onCopy(text)
+          } else if (e.key.toLowerCase() === 'c' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+            const el = e.currentTarget
+            if (el.selectionStart === el.selectionEnd) {
+              e.preventDefault()
+              onCopy(text)
+            }
           }
         }}
       />

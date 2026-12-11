@@ -8,6 +8,7 @@
       "Pick enabled languages in Settings → General → OCR languages (Apple Vision auto-detects all of them on Mac; Windows uses RapidOCR PP-OCRv5 ONNX for Korean & Chinese, Windows OCR for English, and Tesseract for Vietnamese)",
       "Quick language switcher right inside the OCR panel header to re-read an area without capturing again",
       "Smarter One line button that joins Chinese lines without extra spaces while keeping normal spacing for Korean, Vietnamese and English",
+      "⌘C / Ctrl+C in the OCR panel copies the selected text (or all of it when nothing is selected), never the screenshot; ⌘A, ⌘X, ⌘V and ⌘Z work there on Mac too",
       "Snapkit logo in Settings → About and Liquid Glass app icon bundled in the native Mac app"
     ]
   },

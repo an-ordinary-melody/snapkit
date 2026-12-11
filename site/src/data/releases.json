@@ -1,7 +1,7 @@
 [
   {
     "version": "0.3.5",
-    "date": null,
+    "date": "2026-12-10",
     "intro": "Korean and Chinese OCR on Mac and Windows, plus the Snapkit logo in About and the Mac Liquid Glass icon.",
     "items": [
       {
@@ -18,6 +18,10 @@
       },
       {
         "text": "**Smarter \"One line\" for Chinese.** Joining wrapped Chinese lines no longer inserts extra spaces between characters, while keeping normal spacing for Korean, Vietnamese and English.",
+        "sub": []
+      },
+      {
+        "text": "**Copy shortcuts in the text panel.** `⌘C` / `Ctrl+C` copies the selected text and keeps the panel open, or copies all the text and closes when nothing is selected; it never copies the screenshot instead. On Mac, `⌘A`, `⌘X`, `⌘V` and `⌘Z` now work in the panel too.",
         "sub": []
       },
       {

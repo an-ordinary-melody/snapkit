@@ -1209,7 +1209,11 @@ final class OverlayView: NSView {
       }
       return
     case 36, 76: // Return / Enter (Capture text reads text only: nothing copies the image)
-      if !textOnly { delegate?.overlayCopy(self) }
+      if let panel = ocrPanel {
+        if cmd { panel.onCopy(panel.text.string) }
+      } else if !textOnly {
+        delegate?.overlayCopy(self)
+      }
       return
     case 123, 124, 125, 126:
       let step: Double = mods.contains(.shift) ? 10 : 1
@@ -1233,6 +1237,11 @@ final class OverlayView: NSView {
     if cmd && key == "z" { run(mods.contains(.shift) ? "redo" : "undo"); return }
     if cmd && key == "y" { run("redo"); return }
     if cmd && key == "," { delegate?.overlayAction(self, "settings"); return }
+    // While the text panel is open, ⌘C / Ctrl+C copies its text (never the screenshot), even if focus left the text.
+    if let panel = ocrPanel, cmd && key == "c" {
+      if !e.isARepeat { panel.text.copyOrAll() }
+      return
+    }
     // Capture text reads text only: no image copy or save, no drawing tools. A held key repeats: one output per press.
     if textOnly { return }
     if cmd && key == "c" { if !e.isARepeat { delegate?.overlayCopy(self) }; return }
@@ -1413,7 +1422,11 @@ final class OverlayView: NSView {
     }
     addSubview(panel)
     ocrPanel = panel
-    DispatchQueue.main.async { self.window?.makeFirstResponder(panel.text) }
+    window?.makeFirstResponder(panel.text)
+    DispatchQueue.main.async { [weak self, weak panel] in
+      guard let self, let panel, self.ocrPanel === panel else { return }
+      self.window?.makeFirstResponder(panel.text)
+    }
   }
 
   private var isShowingText: Bool {
@@ -1449,6 +1462,14 @@ final class OverlayView: NSView {
     else if id == "copy" { ocrPanel.map { $0.onCopy($0.text.string) } }
     else if id.hasPrefix("preset:") { ocrPanel?.selectPreset(String(id.dropFirst("preset:".count))) }
     else { ocrPanel?.onClose() }
+  }
+  func ocrPanelSelect(location: Int, length: Int) {
+    guard let tv = ocrPanel?.text else { return }
+    let maxLen = (tv.string as NSString).length
+    let loc = max(0, min(location, maxLen))
+    let len = max(0, min(length, maxLen - loc))
+    window?.makeFirstResponder(tv)
+    tv.setSelectedRange(NSRange(location: loc, length: len))
   }
   var toolbarsShown: Bool { !actionsBar.isHidden }
   var ocrLineCount: Int { if case let .result(l, _) = ocr { return l.count }; return 0 }

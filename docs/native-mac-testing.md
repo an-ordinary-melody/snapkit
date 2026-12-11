@@ -507,7 +507,8 @@ Kept in `docs/native-mac-checklist.md` (to write in Phase 1), ticked per release
 ### Tiers (same as Electron today)
 
 1. **Every change:** `npm run mac:test` (U + R, seconds) plus the native UI suites
-   for the area changed, e.g. `npm run mac:e2e -- annotate textedit`. The README
+   for the area changed, e.g. `npm run mac:e2e -- annotate textedit`.
+   For one isolated feature, run just its case, e.g. `node mac/e2e/run.mjs ocr:copy`. The README
    table of "code you changed → suites" gets a native column with the same suite names.
 2. **Could affect other features:** run those suites or add them to the backlog:
    `npm run test:backlog -- add mac-history "changed the history store"`.
@@ -524,6 +525,7 @@ Run from the repository root (each builds what it needs):
 |---|---|
 | `cd mac && swift test` | Unit tests (`mac/Tests/SnapkitCoreTests`, Swift Testing) |
 | `node mac/e2e/run.mjs [suite…]` | Flow checks, all or named suites; prints a label per check. Capture mode really opens on screen while it runs |
+| `node mac/e2e/run.mjs ocr:copy` | One case of a suite (`suite:case`), for a change to one feature: seconds instead of the suite's minutes. `--list` shows the suites and their cases, `--no-build` reuses the last debug build. Split a suite into cases with `await step('name', async () => { … })`, each opening its own capture |
 | `node e2e/scene.mjs fixtures/scenes <dir>` | Electron scene renders (after `npm run build`) |
 | `node mac/e2e/scene.mjs fixtures/scenes <dir> --compare <electron-dir>` | Native scene renders, diffed against Electron's: `<dir>/compare/` |
 | `node mac/scripts/parity-coverage.mjs` | Every Electron check mapped (§2) |

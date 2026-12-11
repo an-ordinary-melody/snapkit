@@ -68,6 +68,7 @@ enum TestHook {
           let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                    windowNumber: window.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
     else { return }
+    if flags.contains(.command), window.performKeyEquivalent(with: e) { return }
     window.sendEvent(e)
   }
 
@@ -92,6 +93,7 @@ enum TestHook {
     var flags: NSEvent.ModifierFlags = []
     if args.contains("shift") { flags.insert(.shift) }
     if args.contains("cmd") { flags.insert(.command) }
+    if args.contains("ctrl") { flags.insert(.control) }
     if args.contains("option") { flags.insert(.option) }
     switch cmd {
     case "capture": app.capture.toggle()
@@ -100,6 +102,8 @@ enum TestHook {
     case "lastarea": app.capture.captureLastArea()
     case "ocr-panel":
       if let id = args.first { mainView?.ocrPanelPress(id) }
+    case "ocr-select":
+      if nums.count == 2 { mainView?.ocrPanelSelect(location: Int(nums[0]), length: Int(nums[1])) }
     case "thumb":
       // thumb <copy|edit|text|pin|close> [index]: a floating preview's buttons
       let thumbs = Floating.shared.items.filter { $0.kind == .thumb }

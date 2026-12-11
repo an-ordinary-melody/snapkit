@@ -31,6 +31,7 @@ releases; don't run it next to the Electron app, it uses the same data folder.
 ```bash
 cd mac && swift test                 # unit tests on SnapkitCore (ports of the vitest cases)
 node mac/e2e/run.mjs [suite …]        # flows in test mode (all suites by default)
+node mac/e2e/run.mjs ocr:copy         # one case of a suite (--list shows them, --no-build skips the build)
 node mac/scripts/parity-coverage.mjs  # every Electron e2e check mapped (docs/native-mac-testing.md §2)
 node mac/e2e/scene.mjs fixtures/scenes <out> --compare <electron-out>   # screenshots vs Electron
 ```

@@ -1,7 +1,8 @@
 // Native Mac app flow checks: drives a debug build in test mode (fixed test screen, isolated profile,
 // private pasteboard) through snapkitctl and checks its state, like the Electron e2e suites. Each check
 // carries the label of the Electron check it ports (docs/native-mac-testing.md §2).
-// Usage: node mac/e2e/run.mjs [suite …]      (builds first; suites: capture annotate output safety hotkeys)
+// Usage: node mac/e2e/run.mjs [suite | suite:case …] [--no-build] [--list]   (all suites by default; builds first)
+//   One case of a suite, for a change to one feature: node mac/e2e/run.mjs ocr:copy   (seconds, not minutes)
 // Note: capture mode really opens on screen while this runs (about 30 s).
 import { execFileSync, spawn, spawnSync } from 'child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
@@ -13,8 +14,23 @@ const env = process.env
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: mac, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
-console.log('building…')
-run('scripts/build-app.sh', [])
+if (process.argv.includes('--list')) {
+  // Suites and their cases, read from this file.
+  const src = readFileSync(import.meta.filename, 'utf8')
+  const starts = [...src.matchAll(/^  async (\w+)\(\) \{/gm)]
+  starts.forEach((m, i) => {
+    const body = src.slice(m.index, starts[i + 1]?.index ?? src.indexOf('\nconst args'))
+    const cases = [...body.matchAll(/await step\('([\w-]+)'/g)].map((c) => `${m[1]}:${c[1]}`)
+    console.log(cases.length ? `${m[1]}  (${cases.join(' ')})` : m[1])
+  })
+  process.exit(0)
+}
+
+if (process.argv.includes('--no-build') && existsSync(join(mac, 'build', 'Snapkit Dev.app'))) console.log('(reusing the last debug build)')
+else {
+  console.log('building…')
+  run('scripts/build-app.sh', [])
+}
 run('swift', ['build', '--product', 'snapkitctl'])
 const ctl = join(run('swift', ['build', '--show-bin-path']).trim(), 'snapkitctl')
 const root = mkdtempSync(join(tmpdir(), 'snapkit-native-e2e-'))
@@ -74,6 +90,16 @@ async function waitFor(pred, ms = 8000) {
     await wait(200)
   }
   return s
+}
+// A named part of a suite. It runs unless the command line picked other cases of this suite.
+let currentSuite = ''
+const ranCases = new Set()
+async function step(name, fn) {
+  const picked = only[currentSuite]
+  if (picked && !picked.has(name)) return
+  ranCases.add(name)
+  console.log(` ${currentSuite}:${name}`)
+  await fn()
 }
 const logSince = (mark) => readFileSync(logFile, 'utf8').slice(mark)
 const logMark = () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').length : 0)
@@ -327,63 +353,126 @@ const SUITES = {
 
   // Phase 3: ports of the Electron ocr, pin, lastarea, fullscreen and compress checks.
   async ocr() {
-    await launch()
-    send('capture')
-    send('select', 90, 90, 640, 180)
-    send('key', 'x')
-    // The first recognition after a launch can take most of a minute while macOS loads its text models.
-    let s = await waitFor((s) => s.ocrPanel, 90000)
-    check(/Snapkit reads text/.test(s.ocrPanel ?? '') && /Xin chào thế giới/.test(s.ocrPanel ?? ''), 'Copy text reads English and Vietnamese into the text panel', JSON.stringify(s.ocrPanel))
-    check(s.ocr >= 2, 'the lines found are outlined')
-    check(!s.toolbarsShown, 'the text panel takes the toolbars\' place')
-    send('ocr-panel', 'one')
-    send('ocr-panel', 'copy')
-    s = await waitFor((s) => !s.capturing)
-    check(s.clipboardText === 'Snapkit reads text Xin chào thế giới' && !s.capturing, 'One line + Copy text copies and closes', JSON.stringify(s.clipboardText))
+    // Each case opens its own capture, so any one runs alone: node mac/e2e/run.mjs ocr:copy
+    const readCard = async (ms = 8000) => {
+      await launch()
+      send('capture')
+      send('select', 90, 90, 640, 180)
+      send('key', 'x')
+      return waitFor((s) => s.ocrPanel, ms)
+    }
+    let s
+    await step('read', async () => {
+      // The first recognition after a launch can take most of a minute while macOS loads its text models.
+      s = await readCard(90000)
+      check(/Snapkit reads text/.test(s.ocrPanel ?? '') && /Xin chào thế giới/.test(s.ocrPanel ?? ''), 'Copy text reads English and Vietnamese into the text panel', JSON.stringify(s.ocrPanel))
+      check(s.ocr >= 2, 'the lines found are outlined')
+      check(!s.toolbarsShown, 'the text panel takes the toolbars\' place')
+      send('ocr-panel', 'one')
+      send('ocr-panel', 'copy')
+      s = await waitFor((s) => !s.capturing)
+      check(s.clipboardText === 'Snapkit reads text Xin chào thế giới' && !s.capturing, 'One line + Copy text copies and closes', JSON.stringify(s.clipboardText))
+    })
 
-    send('text')
-    s = await state()
-    check(s.capturing && s.textOnly && !s.toolbarsShown, 'Capture text opens with toolbars hidden (hint: Drag over text to copy it)')
-    send('select', 90, 90, 640, 180)
-    s = await waitFor((s) => s.ocrPanel)
-    check(/Snapkit reads text/.test(s.ocrPanel ?? ''), 'capture text shows the panel')
-    send('ocr-panel', 'copy')
-    s = await waitFor((s) => !s.capturing)
-    check(/Snapkit reads text\nXin chào thế giới/.test(s.clipboardText ?? '') && !s.capturing, 'capture text copies and closes')
+    // Keyboard copy in the text panel: the selection, or all the text; never the screenshot.
+    await step('copy', async () => {
+      s = await readCard(90000)
+      const clip = (s) => JSON.stringify({ text: s.clipboardText, png: s.clipboardPngBytes, capturing: s.capturing, panel: !!s.ocrPanel })
+      send('clearclip')
+      send('ocr-select', 0, 7)
+      send('key', 'c', 'cmd')
+      s = await state()
+      check(s.clipboardText === 'Snapkit' && !s.clipboardPngBytes && s.capturing && !!s.ocrPanel, '⌘C copies selected OCR text without closing', clip(s))
+      send('clearclip')
+      send('ocr-select', 8, 5)
+      send('key', 'c', 'ctrl')
+      s = await state()
+      check(s.clipboardText === 'reads' && !s.clipboardPngBytes && s.capturing && !!s.ocrPanel, 'Ctrl+C copies selected OCR text without closing', clip(s))
+      send('clearclip')
+      send('key', 'a', 'cmd')
+      send('key', 'c', 'cmd')
+      s = await state()
+      check(/Snapkit reads text\nXin chào thế giới/.test(s.clipboardText ?? '') && s.capturing && !!s.ocrPanel, '⌘A then ⌘C selects and copies all OCR text', clip(s))
+      // Edits stay in the panel: ⌘X cuts, ⌘Z brings it back, ⌘V pastes.
+      send('ocr-select', 0, 8)
+      send('key', 'x', 'cmd')
+      s = await state()
+      check(s.clipboardText === 'Snapkit ' && /^reads text/.test(s.ocrPanel ?? '') && s.capturing, '⌘X cuts selected OCR text', clip(s) + JSON.stringify(s.ocrPanel))
+      send('key', 'z', 'cmd')
+      s = await state()
+      check(/^Snapkit reads text/.test(s.ocrPanel ?? ''), '⌘Z undoes the cut', JSON.stringify(s.ocrPanel))
+      send('ocr-select', 0, 0)
+      send('key', 'v', 'cmd')
+      s = await state()
+      check(/^Snapkit Snapkit reads text/.test(s.ocrPanel ?? ''), '⌘V pastes into the OCR text', JSON.stringify(s.ocrPanel))
+      send('key', 'z', 'cmd')
+      // Capture area, nothing selected: ⌘C copies all the text (not the screenshot) and closes.
+      send('clearclip')
+      send('ocr-select', 0, 0)
+      send('key', 'c', 'cmd')
+      s = await waitFor((s) => !s.capturing)
+      check(/^Snapkit reads text\nXin chào thế giới/.test(s.clipboardText ?? '') && !s.clipboardPngBytes && !s.capturing, '⌘C with nothing selected copies all OCR text, not the screenshot, and closes', clip(s))
 
-    send('setting', '{"ocr":{"textButton":"copy"}}')
-    send('text')
-    send('select', 90, 90, 640, 180)
-    s = await waitFor((s) => s.note)
-    check(/^Copied 2 lines of text$/.test(s.note ?? ''), 'copy right away, with a message', s.note)
-    s = await waitFor((s) => !s.capturing)
-    check(!s.capturing, 'and closes')
-    send('setting', '{"ocr":{"textButton":"panel"}}')
-    send('capture')
-    send('select', 800, 600, 200, 150)
-    send('key', 'x')
-    s = await waitFor((s) => s.note)
-    check(s.note === 'No text found' && s.capturing, 'an area without text says so', s.note)
-    send('key', 'esc')
+      // Capture text: ⌘C with no selection copies all OCR text and closes.
+      send('text')
+      send('select', 90, 90, 640, 180)
+      s = await waitFor((s) => s.ocrPanel)
+      send('clearclip')
+      send('ocr-select', 0, 0)
+      send('key', 'c', 'cmd')
+      s = await waitFor((s) => !s.capturing)
+      check(/Snapkit reads text\nXin chào thế giới/.test(s.clipboardText ?? '') && !s.capturing, 'capture text copies and closes', JSON.stringify(s.clipboardText))
+    })
+
+    await step('text', async () => {
+      await launch()
+      send('text')
+      s = await state()
+      check(s.capturing && s.textOnly && !s.toolbarsShown, 'Capture text opens with toolbars hidden (hint: Drag over text to copy it)')
+      send('select', 90, 90, 640, 180)
+      s = await waitFor((s) => s.ocrPanel, 90000)
+      check(/Snapkit reads text/.test(s.ocrPanel ?? ''), 'capture text shows the panel')
+      send('ocr-panel', 'copy')
+      s = await waitFor((s) => !s.capturing)
+      check(/Snapkit reads text\nXin chào thế giới/.test(s.clipboardText ?? '') && !s.capturing, 'Copy text button copies and closes', JSON.stringify(s.clipboardText))
+
+      send('setting', '{"ocr":{"textButton":"copy"}}')
+      send('text')
+      send('select', 90, 90, 640, 180)
+      s = await waitFor((s) => s.note)
+      check(/^Copied 2 lines of text$/.test(s.note ?? ''), 'copy right away, with a message', s.note)
+      s = await waitFor((s) => !s.capturing)
+      check(!s.capturing, 'and closes')
+      send('setting', '{"ocr":{"textButton":"panel"}}')
+      send('capture')
+      send('select', 800, 600, 200, 150)
+      send('key', 'x')
+      s = await waitFor((s) => s.note)
+      check(s.note === 'No text found' && s.capturing, 'an area without text says so', s.note)
+      send('key', 'esc')
+    })
 
     // Korean + Simplified & Traditional Chinese card at (100, 280)-(700, 490).
-    send('capture')
-    send('select', 90, 270, 640, 230)
-    send('key', 'x')
-    s = await waitFor((s) => s.ocrPanel, 30000)
-    check(
-      /안녕하세요 한국어 테스트/.test(s.ocrPanel ?? '') && /你好.*简体中文测试/.test(s.ocrPanel ?? '') && /繁體中文測試工具/.test(s.ocrPanel ?? ''),
-      'Copy text reads Korean, Simplified Chinese and Traditional Chinese',
-      JSON.stringify(s.ocrPanel)
-    )
-    send('ocr-panel', 'one')
-    send('ocr-panel', 'copy')
-    s = await waitFor((s) => !s.capturing)
-    check(
-      /안녕하세요 한국어 테스트 你好.*简体中文测试繁體中文測試工具/.test(s.clipboardText ?? ''),
-      'One line keeps spaces for Korean and omits spaces between Chinese lines',
-      JSON.stringify(s.clipboardText)
-    )
+    await step('cjk', async () => {
+      await launch()
+      send('capture')
+      send('select', 90, 270, 640, 230)
+      send('key', 'x')
+      s = await waitFor((s) => s.ocrPanel, 90000)
+      check(
+        /안녕하세요 한국어 테스트/.test(s.ocrPanel ?? '') && /你好.*简体中文测试/.test(s.ocrPanel ?? '') && /繁體中文測試工具/.test(s.ocrPanel ?? ''),
+        'Copy text reads Korean, Simplified Chinese and Traditional Chinese',
+        JSON.stringify(s.ocrPanel)
+      )
+      send('ocr-panel', 'one')
+      send('ocr-panel', 'copy')
+      s = await waitFor((s) => !s.capturing)
+      check(
+        /안녕하세요 한국어 테스트 你好.*简体中文测试繁體中文測試工具/.test(s.clipboardText ?? ''),
+        'One line keeps spaces for Korean and omits spaces between Chinese lines',
+        JSON.stringify(s.clipboardText)
+      )
+    })
   },
 
   async preview() {
@@ -1558,7 +1647,23 @@ const SUITES = {
   }
 }
 
-const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(SUITES)
+// Arguments: suite names, or suite:case for one case of a suite split into steps,
+// e.g. `node mac/e2e/run.mjs ocr:copy`. --no-build reuses the last debug build; --list prints suites and cases.
+const args = process.argv.slice(2)
+const picks = args.filter((a) => !a.startsWith('--'))
+const names = []
+const only = {} // suite -> Set of cases (absent: every case)
+for (const p of picks.length ? picks : Object.keys(SUITES)) {
+  const [suite, c] = p.split(':')
+  if (!SUITES[suite]) {
+    console.error(`no suite "${suite}" (have: ${Object.keys(SUITES).join(' ')})`)
+    process.exit(2)
+  }
+  if (!names.includes(suite)) names.push(suite)
+  if (c) (only[suite] ??= new Set()).add(c)
+  else only[suite] = null
+}
+for (const k of Object.keys(only)) if (only[k] === null) delete only[k]
 const runMark = logMark()
 // An installed Snapkit holds its shortcuts exclusively (as Electron's), so the test app couldn't take
 // them: it's quit for the run and opened again after.
@@ -1571,7 +1676,10 @@ if (installed) {
 try {
   for (const name of names) {
     console.log(name)
+    currentSuite = name
+    ranCases.clear()
     await SUITES[name]()
+    for (const c of only[name] ?? []) if (!ranCases.has(c)) check(false, `${name}:${c} exists`, `no case "${c}" in ${name}`)
   }
   // As Electron's "No page errors": nothing went wrong in the app while the suites ran. (A failed
   // update check is the network, not Snapkit.)

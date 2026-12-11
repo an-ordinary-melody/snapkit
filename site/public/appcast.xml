@@ -4,13 +4,13 @@
     <title>Snapkit</title>
     <item>
       <title>0.3.5</title>
-      <pubDate>Wed, 09 Dec 2026 17:36:49 +0000</pubDate>
+      <pubDate>Fri, 11 Dec 2026 08:18:54 +0000</pubDate>
       <sparkle:version>0.3.5</sparkle:version>
       <sparkle:shortVersionString>0.3.5</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
 
       <sparkle:releaseNotesLink>https://github.com/an-ordinary-melody/snapkit/releases/tag/v0.3.5</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/an-ordinary-melody/snapkit/releases/download/v0.3.5/Snapkit-0.3.5.zip" type="application/octet-stream" sparkle:edSignature="vs2m0haWt18Jr1jy7VXdAJ2lPZekTO4efnnYu3+rt9Q3bV7xPbZ3CxpXMkZqzT555mYhICqw3gvE2jdXwVvRCA==" length="5847844"/>
+      <enclosure url="https://github.com/an-ordinary-melody/snapkit/releases/download/v0.3.5/Snapkit-0.3.5.zip" type="application/octet-stream" sparkle:edSignature="d9yMEGNGenx1FwXjI3FBVlZDvKj6iU5S54+/ePCOC2PobPfzQK35CFaga7RoF4QdD31m8HgO+o5COsmJTcAEDA==" length="5854532"/>
     </item>
   </channel>
 </rss>

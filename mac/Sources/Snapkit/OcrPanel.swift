@@ -8,7 +8,7 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
   static let size = CGSize(width: 320, height: 206)
   private let theme: Theme
   private let scroll = NSScrollView()
-  let text = NSTextView()
+  let text = OcrTextView()
   private var ms: Int
   private(set) var presetId = "auto"
   private var rereading = false
@@ -36,6 +36,7 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     text.frame = scroll.bounds
     text.autoresizingMask = [.width]
     text.isRichText = false
+    text.allowsUndo = true
     text.drawsBackground = false
     text.font = NSFont.systemFont(ofSize: 13)
     text.textColor = theme.foreground
@@ -49,6 +50,10 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
     text.typingAttributes = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: theme.foreground, .paragraphStyle: para]
     setLines(lines)
     text.delegate = self
+    text.onCopyAll = { [weak self] in
+      guard let self else { return }
+      self.onCopy(self.text.string)
+    }
     scroll.documentView = text
     addSubview(scroll)
   }
@@ -113,11 +118,18 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
   }
 
   override func performKeyEquivalent(with e: NSEvent) -> Bool {
-    if e.keyCode == 36 && e.modifierFlags.contains(.command) {
+    let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    if (e.keyCode == 36 || e.keyCode == 76), (mods == [.command] || mods == [.control]) {
       onCopy(text.string)
       return true
     }
-    return super.performKeyEquivalent(with: e)
+    if super.performKeyEquivalent(with: e) { return true }
+    // Keep ⌘C / Ctrl+C on the OCR text even if focus moved off the text view while the panel is open.
+    if (mods == [.command] || mods == [.control]), OcrTextView.shortcutKey(e) == "c" {
+      text.copyOrAll()
+      return true
+    }
+    return false
   }
 
   /** Join the lines into one (CJK-aware: no extra space between Han characters). */
@@ -191,5 +203,93 @@ final class OcrPanelView: NSView, NSTextViewDelegate {
       y = sel.y + sel.h + gap
     }
     return CGPoint(x: max(8, min(x, screen.width - w - 8)), y: max(8, min(y, screen.height - h - 8)))
+  }
+}
+
+/**
+ * Editable OCR text view. Snapkit is a menu-bar (.accessory) app with no Edit menu, and capture mode
+ * runs in a non-activating panel, so NSTextView needs explicit ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z handling
+ * (same as InvisibleTextView). Also accepts Ctrl+C (matching capture mode's Ctrl/⌘C) and copies all
+ * recognized text when nothing is selected.
+ */
+final class OcrTextView: NSTextView {
+  var onCopyAll: () -> Void = {}
+
+  static func shortcutKey(_ e: NSEvent) -> String? {
+    if let c = e.charactersIgnoringModifiers?.lowercased(), c.count == 1, c.unicodeScalars.first?.isASCII == true {
+      return c
+    }
+    // Non-ASCII layouts (e.g. Korean, Russian) when Control is held without Command: fall back to physical key.
+    switch e.keyCode {
+    case 0: return "a"
+    case 6: return "z"
+    case 7: return "x"
+    case 8: return "c"
+    case 9: return "v"
+    case 16: return "y"
+    default: return nil
+    }
+  }
+
+  @discardableResult
+  func copySelection() -> Bool {
+    let ns = string as NSString
+    let parts = selectedRanges.compactMap { v -> String? in
+      let r = v.rangeValue
+      guard r.length > 0, NSMaxRange(r) <= ns.length else { return nil }
+      return ns.substring(with: r)
+    }
+    guard !parts.isEmpty else { return false }
+    let pb = Output.pasteboard
+    pb.clearContents()
+    pb.setString(parts.joined(separator: "\n"), forType: .string)
+    return true
+  }
+
+  func copyOrAll() {
+    if !copySelection() { onCopyAll() }
+  }
+
+  private func handleShortcut(_ e: NSEvent) -> Bool {
+    let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    if (e.keyCode == 36 || e.keyCode == 76), (mods == [.command] || mods == [.control]) {
+      onCopyAll()
+      return true
+    }
+    let key = OcrTextView.shortcutKey(e)
+    // Ctrl+C copies (matching capture mode); other Ctrl shortcuts stay free for macOS text navigation.
+    if mods == [.control], key == "c" {
+      copyOrAll()
+      return true
+    }
+    guard mods.contains(.command), !mods.contains(.option), !mods.contains(.control), let key else { return false }
+    switch key {
+    case "c" where !mods.contains(.shift):
+      copyOrAll()
+    case "v" where !mods.contains(.shift):
+      if let s = Output.pasteboard.string(forType: .string) { insertText(s, replacementRange: selectedRange()) }
+    case "x" where !mods.contains(.shift):
+      if copySelection() { delete(nil) }
+    case "a" where !mods.contains(.shift):
+      selectAll(nil)
+    case "z":
+      if mods.contains(.shift) { undoManager?.redo() } else { undoManager?.undo() }
+    case "y" where !mods.contains(.shift):
+      undoManager?.redo()
+    default:
+      return false
+    }
+    return true
+  }
+
+  override func performKeyEquivalent(with e: NSEvent) -> Bool {
+    guard window?.firstResponder === self else { return super.performKeyEquivalent(with: e) }
+    if handleShortcut(e) { return true }
+    return super.performKeyEquivalent(with: e)
+  }
+
+  override func keyDown(with e: NSEvent) {
+    if handleShortcut(e) { return }
+    super.keyDown(with: e)
   }
 }
