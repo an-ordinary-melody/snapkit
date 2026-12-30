@@ -59,6 +59,8 @@ final class OverlayView: NSView {
   /** Text being typed (new, or an existing text shape being edited). */
   private(set) var editing: Shape.Text?
   private var textEditor: TextEditorView?
+  /** Clips the text box while typing to the screenshot (never overflowing into padding, sidebar or toolbars). */
+  private let textClip = TextClipView()
   /** "Capture text": the area drawn is read right away (no editing step). */
   private(set) var textOnly = false
   enum OcrState {
@@ -151,6 +153,8 @@ final class OverlayView: NSView {
   var isTyping: Bool { editing != nil }
   /** The box shown while typing (test hooks drag its frame). */
   var textEditorView: NSView? { textEditor }
+  /** The clipping bounds of the active text box, in overlay coordinates (test hooks). */
+  var textClipFrame: CGRect? { textClip.superview === self ? textClip.frame : nil }
 
   var renderEnv: RenderEnv {
     var env = RenderEnv(settings: settings, source: image, imageScale: imageScale, pixelScale: window?.backingScaleFactor ?? 2)
@@ -437,13 +441,21 @@ final class OverlayView: NSView {
     dockBar.isHidden = false
     buildStyleBar()
     let stage = editor.stage
-    // Above the editor (and in front of it).
-    for bar in [dockBar!, styleBar!] where bar.superview === self && subviews.last !== bar { addSubview(bar) }
+    // Above the editor (and in front of it); the text box stays clipped above the editor and below the bars.
+    if textEditor != nil && textClip.superview !== self {
+      addSubview(textClip, positioned: .above, relativeTo: editor)
+    }
+    let belowBars: NSView = textEditor != nil ? textClip : editor
+    for bar in [dockBar!, styleBar!] {
+      let bi = subviews.firstIndex(of: bar) ?? -1
+      let di = subviews.firstIndex(of: belowBars) ?? -1
+      if bi < di { addSubview(bar, positioned: .above, relativeTo: belowBars) }
+    }
     dockBar.setFrameOrigin(CGPoint(x: (stage.midX - dockBar.frame.width / 2).rounded(), y: stage.minY + 14))
     styleBar.setFrameOrigin(CGPoint(x: (stage.midX - styleBar.frame.width / 2).rounded(), y: dockBar.frame.maxY + 8))
     editor.dockHeight = dockBar.frame.height + (styleBar.isHidden ? 0 : styleBar.frame.height + 8)
     if let picker { placePicker(picker.view, kind: picker.kind); addSubview(picker.view) }
-    if let t = textEditor { addSubview(t) }
+    syncTextEditor()
     editor.needsDisplay = true
   }
 
@@ -696,7 +708,7 @@ final class OverlayView: NSView {
     if p.kind == "custom", let c = HexColor.parse(colorOf(styleTarget ?? "", shownStyle)), !settings.annotate.palette.map({ $0.lowercased() }).contains(c) {
       OverlayView.recentCustom = Array(([c] + OverlayView.recentCustom.filter { $0 != c }).prefix(4))
     }
-    window?.makeFirstResponder(editing != nil ? textEditor : self)
+    if editing != nil { textEditor?.focus() } else { window?.makeFirstResponder(self) }
     refreshToolbars()
   }
 
@@ -811,7 +823,8 @@ final class OverlayView: NSView {
       return
     }
     if ocr != nil { clearOcr() }
-    let nearSelected = selectedShape.map { frameBox($0).insetBy(dx: -8, dy: -8).contains(p) } ?? false
+    let selEdge = sel?.cg.insetBy(dx: -8, dy: -8) ?? .null
+    let nearSelected = selectedShape.map { frameBox($0).insetBy(dx: -8, dy: -8).contains(p) && selEdge.contains(p) } ?? false
     if editorOpen {
       // In the editor the screenshot is all there is: drawings only, the capture area stays.
       guard let sel, sel.contains(p) || nearSelected else {
@@ -830,7 +843,7 @@ final class OverlayView: NSView {
           drag = .shapeResize(id: s.id, origin: p, start: s, box: innerBox(s), handle: a.0)
           return
         }
-        if frameBox(s).contains(p) {
+        if sel.contains(p), frameBox(s).contains(p) {
           if e.clickCount >= 2, case let .text(t) = s {
             startEditing(t)
             return
@@ -850,7 +863,7 @@ final class OverlayView: NSView {
         drag = .shapeMove(id: s.id, origin: p, start: s, moved: false, clickEdits: s.type == "text" && (tool == "text" || wasSelected))
         return
       }
-      if sel.contains(p), selectionHandle(at: p) == nil, let tool {
+      if sel.contains(p), (editorOpen || selectionHandle(at: p) == nil), let tool {
         selectedId = nil
         startDraw(tool, at: p)
         return
@@ -963,7 +976,10 @@ final class OverlayView: NSView {
   /** New cursors for capture mode and, when it's open, the background editor. */
   func invalidateCursors() {
     window?.invalidateCursorRects(for: self)
-    if let editor { window?.invalidateCursorRects(for: editor) }
+    if let editor {
+      window?.invalidateCursorRects(for: editor)
+      editor.updateCursor()
+    }
     updateCursor()
   }
 
@@ -983,6 +999,11 @@ final class OverlayView: NSView {
     for h in Handle.allCases {
       let c = OverlayLayout.handlePoint(sel, h)
       if abs(c.x - p.x) <= 8 && abs(c.y - p.y) <= 8 { return Cursors.resizeName(h) }
+    }
+    if editing == nil, let s = selectedShape {
+      if lineEnds(s).contains(where: { hypot($0.x - p.x, $0.y - p.y) <= 9 }) { return "move" }
+      if let a = anchors(s).first(where: { abs($0.1.x - p.x) <= 7 && abs($0.1.y - p.y) <= 7 }) { return Cursors.resizeName(a.0) }
+      if frameBox(s).contains(p) { return "move" }
     }
     guard sel.contains(p) else { return "crosshair" }
     if editing == nil, let s = shape(at: p), s.id != justPlaced { return "move" }
@@ -1104,11 +1125,29 @@ final class OverlayView: NSView {
     beginEditing(t)
   }
 
+  private func textClipRect() -> CGRect {
+    if let editor { return editor.shotRect.intersection(editor.stage) }
+    return sel?.cg ?? .zero
+  }
+
+  private func syncTextEditor() {
+    guard let e = editing, let ed = textEditor else { return }
+    textClip.frame = textClipRect()
+    ed.update(e)
+  }
+
   private func beginEditing(_ t: Shape.Text) {
     editing = t
+    textClip.frame = textClipRect()
+    if let editor {
+      addSubview(textClip, positioned: .above, relativeTo: editor)
+    } else {
+      addSubview(textClip, positioned: .below, relativeTo: actionsBar)
+    }
     let ed = TextEditorView(shape: t, owner: self)
     textEditor = ed
-    addSubview(ed, positioned: .below, relativeTo: actionsBar)
+    textClip.addSubview(ed)
+    ed.update(t)
     // Focus once the click that made the box is over (it would end the empty box otherwise).
     DispatchQueue.main.async { ed.focus() }
     refreshToolbars()
@@ -1147,6 +1186,7 @@ final class OverlayView: NSView {
   fileprivate func textMoveEnded() {
     guides = []
     chrome.needsDisplay = true
+    editor?.needsDisplay = true
   }
 
   /** Commit (or drop) the text being typed. A kept text stays selected, ready to move or restyle. */
@@ -1155,6 +1195,7 @@ final class OverlayView: NSView {
     editing = nil
     textEditor?.removeFromSuperview()
     textEditor = nil
+    textClip.removeFromSuperview()
     if doCommit {
       if Annotations.isMeaningful(.text(t)) {
         history.commit(upsert(.text(t)))
@@ -1166,6 +1207,7 @@ final class OverlayView: NSView {
     window?.makeFirstResponder(self)
     refreshToolbars()
     chrome.needsDisplay = true
+    invalidateCursors()
   }
 
   /** Test hook: type into the text being edited. */
@@ -1556,7 +1598,8 @@ final class OverlayView: NSView {
 
   /** The preview moved (zoom, pan): the text box and docked bars follow. */
   func editorMoved() {
-    if let e = editing { textEditor?.update(e) }
+    syncTextEditor()
+    editor?.updateCursor()
   }
 
   /** Selection coordinates → this view, and points per selection point (the editor previews at another size). */
@@ -1703,6 +1746,26 @@ final class Wrapped: NSView {
   }
 }
 
+/** Clips the active text box to the screenshot (both visually and for hit testing), letting clicks outside pass through. */
+private final class TextClipView: NSView {
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.masksToBounds = true
+    if #available(macOS 14.0, *) { clipsToBounds = true }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let local = convert(point, from: superview)
+    guard bounds.contains(local) else { return nil }
+    for sub in subviews.reversed() {
+      if let hit = sub.hitTest(local) { return hit }
+    }
+    return nil
+  }
+}
+
 /**
  * Text being typed (TextEditor in AnnotationLayer.tsx): a frame you can drag to move the box, around a
  * text view whose letters are invisible. The capture view draws the text live with the same code as
@@ -1780,9 +1843,35 @@ private final class TextEditorView: NSView, NSTextViewDelegate {
     let box = ShapeDrawing.textBox(s)
     let w = max(box.width, s.fontSize * 0.6 + ShapeDrawing.pad(s) * 2) * k + 2
     let f = TextEditorView.frameWidth
+    let clipOrigin = superview?.frame.origin ?? .zero
     text.frame = CGRect(x: f, y: f, width: w, height: box.height * k)
-    frame = CGRect(x: t.origin.x + s.x * k - f, y: t.origin.y + s.y * k - f, width: w + f * 2, height: box.height * k + f * 2)
+    frame = CGRect(x: t.origin.x + s.x * k - f - clipOrigin.x, y: t.origin.y + s.y * k - f - clipOrigin.y, width: w + f * 2, height: box.height * k + f * 2)
+    window?.invalidateCursorRects(for: self)
   }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for a in trackingAreas where a.owner === self { removeTrackingArea(a) }
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+  }
+
+  private func updateBorderCursor() {
+    guard let window, window.isVisible else { return }
+    let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+    if dragStart != nil || (bounds.contains(p) && !text.frame.contains(p)) {
+      Cursors.move.set()
+    } else if text.frame.contains(p) {
+      NSCursor.iBeam.set()
+    }
+  }
+
+  override func resetCursorRects() {
+    addCursorRect(bounds, cursor: Cursors.move)
+    addCursorRect(text.frame, cursor: .iBeam)
+  }
+
+  override func mouseMoved(with e: NSEvent) { updateBorderCursor() }
+  override func cursorUpdate(with e: NSEvent) { updateBorderCursor() }
 
   func textDidChange(_ notification: Notification) { changed() }
 
@@ -1796,6 +1885,7 @@ private final class TextEditorView: NSView, NSTextViewDelegate {
   // Dragging the frame (not the text) moves the box while typing.
   override func mouseDown(with e: NSEvent) {
     dragStart = (screenPoint(e), CGPoint(x: shape.x, y: shape.y))
+    Cursors.move.set()
   }
 
   /** The pointer in screen coordinates. */
@@ -1803,6 +1893,7 @@ private final class TextEditorView: NSView, NSTextViewDelegate {
 
   override func mouseDragged(with e: NSEvent) {
     guard let start = dragStart, let owner else { return }
+    Cursors.move.set()
     let m = screenPoint(e)
     let k = owner.viewTransform.k
     let target = CGPoint(x: start.origin.x + (m.x - start.mouse.x) / k, y: start.origin.y - (m.y - start.mouse.y) / k)
@@ -1816,6 +1907,7 @@ private final class TextEditorView: NSView, NSTextViewDelegate {
     dragStart = nil
     owner?.textMoveEnded()
     focus()
+    updateBorderCursor()
   }
 }
 
@@ -1958,6 +2050,7 @@ extension OverlayView: BackgroundEditorOwner {
     OverlayView.lastBeautify = s
     editor?.refresh()
     refreshToolbars()
+    syncTextEditor()
   }
 
   func setCompress(on: Bool, preset: String) {
@@ -1970,6 +2063,9 @@ extension OverlayView: BackgroundEditorOwner {
     var env = renderEnv
     env.pixelScale = pixelScale
     ShapeDrawing.draw(visibleShapes, in: ctx, env: env)
+  }
+
+  func paintEditorUI(_ ctx: CGContext) {
     paintShapeUI(ctx)
   }
 
@@ -1980,6 +2076,34 @@ extension OverlayView: BackgroundEditorOwner {
     default: pointerUp(p, e)
     }
     editor?.needsDisplay = true
+  }
+
+  func editorCursor(at p: CGPoint, insideShot: Bool) -> String {
+    switch drag {
+    case .shapeMove?, .lineEnd?: return "move"
+    case let .shapeResize(_, _, _, _, h)?: return Cursors.resizeName(h)
+    case .some: return "crosshair"
+    case nil: break
+    }
+    guard let sel, editing == nil else { return "arrow" }
+    if let s = selectedShape {
+      let nearSel = sel.cg.insetBy(dx: -8, dy: -8).contains(p)
+      if nearSel, lineEnds(s).contains(where: { hypot($0.x - p.x, $0.y - p.y) <= 9 }) { return "move" }
+      if nearSel, let a = anchors(s).first(where: { abs($0.1.x - p.x) <= 7 && abs($0.1.y - p.y) <= 7 }) { return Cursors.resizeName(a.0) }
+      if insideShot, sel.contains(p), frameBox(s).contains(p) { return "move" }
+    }
+    guard insideShot, sel.contains(p) else { return "arrow" }
+    if let s = shape(at: p), s.id != justPlaced { return "move" }
+    guard let tool else { return "arrow" }
+    return tool == "text" ? "ibeam" : tool == "step" ? "step" : "crosshair"
+  }
+
+  func editorHoverMoved(to p: CGPoint) {
+    if let id = justPlaced, shape(at: p)?.id != id { justPlaced = nil }
+  }
+
+  func editorFinishEditing() {
+    finishEditing(commit: true)
   }
 
   func editorCopy() { delegate?.overlayCopy(self) }

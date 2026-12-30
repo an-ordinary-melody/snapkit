@@ -735,11 +735,27 @@ const SUITES = {
     send('tool', 'text')
     const p = s.editorPreview
     send('editor', 'drag', p[0] + 60, p[1] + 60, p[0] + 60, p[1] + 60)
-    send('type', 'Hi')
+    send('type', 'Hi there, a long line of text that would overflow past the screenshot edge and background padding')
+    s = await state()
+    const [tcx, tcy, tcw, tch] = s.textClip ?? [0, 0, -1, -1]
+    const [shx, shy, shw, shh] = s.editorShot ?? [0, 0, 0, 0]
+    check(tcw > 0 && tcx >= shx - 0.5 && tcy >= shy - 0.5 && tcx + tcw <= shx + shw + 0.5 && tcy + tch <= shy + shh + 0.5,
+      'text editor box is clipped to the screenshot (never overflows into background padding)', JSON.stringify({ textClip: s.textClip, editorShot: s.editorShot }))
     send('key', 'esc')
     s = await state()
     check(s.editorOpen && !s.typing && s.shapes.at(-1) === 'text', 'Esc while typing in the editor -> still in editor, typing ends')
-    send('key', 'esc')
+    check(s.editorCursor?.shape === 'move', 'hovering finished text in the editor shows the move cursor (Text tool on)', JSON.stringify(s.editorCursor))
+    const textBefore = s.shapeData.at(-1)
+    const [tox, toy, tk] = s.editorTransform
+    const tx = tox + (textBefore.x + 20) * tk, ty = toy + (textBefore.y + 12) * tk
+    send('editor', 'drag', tx, ty, tx + 40 * tk, ty + 25 * tk)
+    s = await state()
+    const textAfter = s.shapeData.at(-1)
+    check(Math.abs((textAfter.x - textBefore.x) - 40) <= 6 && Math.abs((textAfter.y - textBefore.y) - 25) <= 6,
+      'dragging finished text in the editor moves it', JSON.stringify([textBefore.x, textBefore.y, textAfter.x, textAfter.y]))
+    send('tool', 'text') // Text tool off (also deselects)
+    s = await state()
+    check(s.editorCursor?.shape === 'move', 'hovering text in the editor shows the move cursor (no tool)', JSON.stringify(s.editorCursor))
     send('key', 'esc')
     s = await state()
     check(!s.editorOpen && s.capturing, 'Esc closes the editor only, still capturing')

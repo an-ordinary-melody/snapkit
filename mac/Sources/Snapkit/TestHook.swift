@@ -315,7 +315,8 @@ enum TestHook {
     case "textframe-drag":
       // textframe-drag <dx> <dy>: drag the frame of the text box being typed in (from its top-left corner)
       guard let v = mainView, let t = v.textEditorView, nums.count >= 2 else { return }
-      let a = CGPoint(x: t.frame.minX + 2, y: t.frame.minY + 2)
+      let f = t.convert(t.bounds, to: v)
+      let a = CGPoint(x: f.minX + 2, y: f.minY + 2)
       for (type, k) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, 0.5), (.leftMouseDragged, 1), (.leftMouseUp, 1)] as [(NSEvent.EventType, CGFloat)] {
         if let e = event(type, CGPoint(x: a.x + nums[0] * k, y: a.y + nums[1] * k), in: v, flags: flags) {
           switch type {
@@ -454,6 +455,11 @@ enum TestHook {
           o = o.setting("textBox", .array([.number(t.x), .number(t.y)]))
           o = o.setting("typedText", .string(t.text))
           o = o.setting("markedText", .bool(((v.textEditorView?.subviews.first as? NSTextView)?.hasMarkedText()) ?? false))
+          if let cf = v.textClipFrame { o = o.setting("textClip", .array([cf.minX, cf.minY, cf.width, cf.height].map { .number($0) })) }
+          if let te = v.textEditorView {
+            let ef = te.convert(te.bounds, to: v)
+            o = o.setting("textEditorFrame", .array([ef.minX, ef.minY, ef.width, ef.height].map { .number($0) }))
+          }
         }
         if let sel = v.sel {
           o = o.setting("cursors", .object([
@@ -481,9 +487,21 @@ enum TestHook {
           o = o.setting("editorControls", .array(ed.controlIds.map { .string($0) }))
           o = o.setting("editorControlsInside", .bool(ed.controlsInside))
           let pr = ed.previewRect
-          o = o.setting("editorCursor", .object([("preview", .string(ed.testCursorName(CGPoint(x: pr.midX, y: pr.midY)))),
-                                                ("sidebar", .string(ed.testCursorName(CGPoint(x: ed.side.midX, y: ed.side.midY)))),
-                                                ("backdrop", .string(ed.testCursorName(CGPoint(x: 4, y: 4))))]))
+          let sh = ed.shotRect
+          o = o.setting("editorShot", .array([sh.minX, sh.minY, sh.width, sh.height].map { .number(Double($0)) }))
+          var ec: [(String, JSON)] = [
+            ("preview", .string(ed.testCursorName(CGPoint(x: pr.midX, y: pr.midY)))),
+            ("sidebar", .string(ed.testCursorName(CGPoint(x: ed.side.midX, y: ed.side.midY)))),
+            ("backdrop", .string(ed.testCursorName(CGPoint(x: 4, y: 4))))
+          ]
+          if let first = v.shapes.first, let sel = v.sel {
+            let b = ShapeDrawing.bounds(first, scale: v.imageScale).intersection(sel.cg)
+            let vt = v.testViewTransform
+            let cx = vt.origin.x + b.midX * vt.k
+            let cy = vt.origin.y + b.midY * vt.k
+            ec.append(("shape", .string(ed.testCursorName(CGPoint(x: cx, y: cy)))))
+          }
+          o = o.setting("editorCursor", .object(ec))
           let vt = v.testViewTransform
           o = o.setting("editorTransform", .array([vt.origin.x, vt.origin.y, vt.k].map { .number(Double($0)) }))
           o = o.setting("editorBounds", .array([ed.bounds.width, ed.bounds.height].map { .number(Double($0)) }))

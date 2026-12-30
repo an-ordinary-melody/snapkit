@@ -25,6 +25,10 @@
         "sub": []
       },
       {
+        "text": "**Text editing in the Mac editor.** Hovering over text (or any shape, handle, or the typing frame border) in the background / History editor now shows the move and resize cursors so text is easy to drag, and the typing box and drawings stay clipped cleanly to the screenshot instead of overflowing into the background padding or sidebar.",
+        "sub": []
+      },
+      {
         "text": "**Snapkit logo in About & Liquid Glass app icon (Mac).** Settings → About now shows the Snapkit logo, and the native Mac app bundles the Liquid Glass `Assets.car` icon for macOS 26+.",
         "sub": []
       }

@@ -17,7 +17,13 @@ protocol BackgroundEditorOwner: AnyObject {
   func setCompress(on: Bool, preset: String)
   /** Draw the drawings (and their frames) in selection coordinates. */
   func paintDrawings(_ ctx: CGContext, pixelScale: CGFloat)
+  /** Draw the selected shape's frame, handles and snap guides in selection coordinates. */
+  func paintEditorUI(_ ctx: CGContext)
   func editorPointer(_ phase: Int, _ p: CGPoint, _ e: NSEvent)
+  /** Cursor name at a selection point inside the stage (`insideShot`: over the visible screenshot). */
+  func editorCursor(at p: CGPoint, insideShot: Bool) -> String
+  func editorHoverMoved(to p: CGPoint)
+  func editorFinishEditing()
   func editorCopy()
   func editorSave()
   func editorClose()
@@ -115,6 +121,19 @@ final class BackgroundEditorView: NSView {
     return (CGPoint(x: pr.minX + full.x * f, y: pr.minY + full.y * f), full.drawW * f / sel.w)
   }
 
+  /** Where the screenshot itself (inside any background padding) sits in view points. */
+  var shotRect: CGRect {
+    guard let sel = owner?.sel else { return .zero }
+    let t = transform
+    return CGRect(x: t.origin.x, y: t.origin.y, width: sel.w * t.k, height: sel.h * t.k)
+  }
+
+  /** Corner radius of the screenshot in view points (matches BeautifyRenderer.draw). */
+  private var shotCornerRadius: CGFloat {
+    guard let full, previewRect.width > 0 else { return 0 }
+    return full.radius * (previewRect.width / full.width)
+  }
+
   func toSelection(_ p: CGPoint) -> CGPoint {
     guard let sel = owner?.sel else { return p }
     let t = transform
@@ -168,7 +187,10 @@ final class BackgroundEditorView: NSView {
   /** A new size (a display change while editing): lay the sidebar out again. */
   override func setFrameSize(_ size: NSSize) {
     super.setFrameSize(size)
-    if owner != nil { refresh() }
+    if owner != nil {
+      refresh()
+      (superview as? OverlayView)?.editorMoved()
+    }
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -216,15 +238,29 @@ final class BackgroundEditorView: NSView {
     }
     if let preview {
       ShapeDrawing.drawImage(preview, in: previewRect, ctx: ctx)
-      // Drawings live on top, in the screenshot's place.
+      // Drawings live on top, clipped to the screenshot (rounded corners included, matching the export).
       let t = transform
+      let shot = shotRect
+      let r = shotCornerRadius
       ctx.saveGState()
-      let shot = CGRect(x: t.origin.x, y: t.origin.y, width: (owner.sel?.w ?? 0) * t.k, height: (owner.sel?.h ?? 0) * t.k)
-      ctx.clip(to: shot)
+      if r > 0 {
+        ctx.addPath(CGPath(roundedRect: shot, cornerWidth: r, cornerHeight: r, transform: nil))
+        ctx.clip()
+      } else {
+        ctx.clip(to: shot)
+      }
       ctx.translateBy(x: t.origin.x, y: t.origin.y)
       ctx.scaleBy(x: t.k, y: t.k)
       if let sel = owner.sel { ctx.translateBy(x: -sel.x, y: -sel.y) }
       owner.paintDrawings(ctx, pixelScale: (window?.backingScaleFactor ?? 2) * t.k)
+      ctx.restoreGState()
+      // Selection frame, handles and snap guides stay clipped to the screenshot rectangle.
+      ctx.saveGState()
+      ctx.clip(to: shot)
+      ctx.translateBy(x: t.origin.x, y: t.origin.y)
+      ctx.scaleBy(x: t.k, y: t.k)
+      if let sel = owner.sel { ctx.translateBy(x: -sel.x, y: -sel.y) }
+      owner.paintEditorUI(ctx)
       ctx.restoreGState()
     }
     ctx.restoreGState()
@@ -250,7 +286,10 @@ final class BackgroundEditorView: NSView {
     if picker != nil { closePicker() }
     window?.makeFirstResponder(superview)
     if zoom > 1, zoomButton(60).contains(p) { zoomTo(1); return }
-    guard stage.contains(p) else { return }
+    guard stage.contains(p) else {
+      owner?.editorFinishEditing()
+      return
+    }
     if hand {
       panFrom = p
       NSCursor.closedHand.set()
@@ -258,6 +297,7 @@ final class BackgroundEditorView: NSView {
     }
     owner?.editorPointer(0, toSelection(p), e)
     needsDisplay = true
+    updateCursor()
   }
 
   override func mouseDragged(with e: NSEvent) {
@@ -272,15 +312,18 @@ final class BackgroundEditorView: NSView {
     }
     owner?.editorPointer(1, toSelection(p), e)
     needsDisplay = true
+    updateCursor()
   }
 
   override func mouseUp(with e: NSEvent) {
     if panFrom != nil {
       panFrom = nil
+      updateCursor()
       return
     }
     owner?.editorPointer(2, toSelection(convert(e.locationInWindow, from: nil)), e)
     needsDisplay = true
+    updateCursor()
   }
 
   // A right-click in the editor must not cancel the capture behind it.
@@ -292,6 +335,7 @@ final class BackgroundEditorView: NSView {
         pan.x += e.scrollingDeltaX
         pan.y += e.scrollingDeltaY
         needsDisplay = true
+        (superview as? OverlayView)?.editorMoved()
       }
       return
     }
@@ -307,27 +351,63 @@ final class BackgroundEditorView: NSView {
   /** Space held: a hand over the preview instead of the drawing tools. */
   func setHand(_ on: Bool) {
     hand = on
-    (on ? NSCursor.openHand : NSCursor.arrow).set()
     window?.invalidateCursorRects(for: self)
+    updateCursor()
   }
 
-  /** The arrow over the backdrop and sidebar; over the preview, the tool's cursor (or the hand). */
+  private var mouseInView: CGPoint {
+    guard let window else { return .zero }
+    return convert(window.mouseLocationOutsideOfEventStream, from: nil)
+  }
+
+  private func cursor(for name: String) -> NSCursor {
+    switch name {
+    case "hand": return .openHand
+    case "closedHand": return .closedHand
+    default: return Cursors.named(name)
+    }
+  }
+
+  func cursorName(at p: CGPoint) -> String {
+    if panFrom != nil { return "closedHand" }
+    if hand && stage.contains(p) { return "hand" }
+    if zoom > 1 && zoomButton(60).contains(p) { return "arrow" }
+    guard stage.contains(p) else { return "arrow" }
+    return owner?.editorCursor(at: toSelection(p), insideShot: shotRect.intersection(stage).contains(p)) ?? "arrow"
+  }
+
+  /**
+   * Set as the pointer moves, not only through cursor rects: those only apply while Snapkit is the
+   * active app, and capture mode's panel takes the keyboard without activating it.
+   */
+  func updateCursor() {
+    guard let window, window.isVisible else { return }
+    let loc = window.mouseLocationOutsideOfEventStream
+    guard window.contentView?.hitTest(loc) === self else { return }
+    cursor(for: cursorName(at: convert(loc, from: nil))).set()
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for a in trackingAreas where a.owner === self { removeTrackingArea(a) }
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+  }
+
+  override func mouseMoved(with e: NSEvent) {
+    let p = convert(e.locationInWindow, from: nil)
+    if stage.contains(p) { owner?.editorHoverMoved(to: toSelection(p)) }
+    updateCursor()
+  }
+
+  override func cursorUpdate(with e: NSEvent) { updateCursor() }
+
+  /** The arrow over the backdrop and sidebar; over the preview, move over shapes, resize on handles, else the tool's cursor (or the hand). */
   override func resetCursorRects() {
-    addCursorRect(bounds, cursor: .arrow)
-    if hand { return addCursorRect(stage, cursor: .openHand) }
-    guard let tool = owner?.tool else { return }
-    let c: NSCursor = tool == "text" ? .iBeam : tool == "step" ? Cursors.step : .crosshair
-    addCursorRect(previewRect.intersection(stage), cursor: c)
+    addCursorRect(bounds, cursor: cursor(for: cursorName(at: mouseInView)))
   }
 
   /** Which cursor shows at a point (tests). */
-  var testCursorName: (CGPoint) -> String {
-    { p in
-      if self.hand && self.stage.contains(p) { return "hand" }
-      guard let tool = self.owner?.tool, self.previewRect.intersection(self.stage).contains(p) else { return "arrow" }
-      return tool == "text" ? "ibeam" : tool == "step" ? "step" : "crosshair"
-    }
-  }
+  var testCursorName: (CGPoint) -> String { { self.cursorName(at: $0) } }
 
   // MARK: Sidebar
 
